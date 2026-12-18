@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Maximize2, Minus, Plus, RotateCcw } from 'lucide-react'
+import { Filter, GitBranch, Maximize2, Minus, Plus, RotateCcw } from 'lucide-react'
 import type { ProjectData } from '../types'
 
 type Props = {
@@ -33,6 +33,9 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
   const [viewport, setViewport] = useState({ width: 0, height: 0 })
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null)
   const [movingNode, setMovingNode] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [showDependencies, setShowDependencies] = useState(true)
+  const [findingsOnly, setFindingsOnly] = useState(false)
+  const [traceTarget, setTraceTarget] = useState<string | null>(null)
   const nodeDrag = useRef<NodeDrag | null>(null)
   const lastFolderPress = useRef<{ id: string; time: number } | null>(null)
   const autoFitVersion = useRef<string | null>(null)
@@ -76,9 +79,39 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
     () => scopedIds ? project.nodes.filter(node => scopedIds.has(node.id)) : project.nodes,
     [project.nodes, scopedIds],
   )
+  const dependencyTrace = useMemo(() => {
+    if (!selected || !project.nodes.some(node => node.id === selected && node.kind === 'file')) return []
+    const ids = new Set([selected])
+    project.edges.forEach(edge => {
+      if (edge.kind === 'dependency' && (edge.source === selected || edge.target === selected)) {
+        ids.add(edge.source)
+        ids.add(edge.target)
+      }
+    })
+    return scopedNodes.filter(node => ids.has(node.id))
+  }, [project.edges, project.nodes, scopedNodes, selected])
+  const canTraceDependencies = dependencyTrace.some(node => node.id !== selected)
+  const selectedTraceTarget = selected ? `${project.createdAt}:${selected}` : null
+  const isTracingDependencies = traceTarget === selectedTraceTarget && canTraceDependencies
   const largeProject = project.nodes.length > 120
+  const findingNodes = useMemo(() => {
+    const ids = new Set<string>()
+    const hasRoot = scopedNodes.some(node => node.id === 'folder:')
+    scopedNodes.forEach(node => {
+      if (node.kind !== 'file' || (!node.errors && !node.todos && !node.security.length)) return
+      ids.add(node.id)
+      let path = node.path.split('/').slice(0, -1).join('/')
+      while (path) {
+        ids.add(`folder:${path}`)
+        path = path.split('/').slice(0, -1).join('/')
+      }
+      if (hasRoot) ids.add('folder:')
+    })
+    return scopedNodes.filter(node => ids.has(node.id))
+  }, [scopedNodes])
   const visible = useMemo(() => {
-    const matches = scopedNodes.filter(node => `${node.label} ${node.path}`.toLowerCase().includes(query.toLowerCase()))
+    const filterNodes = findingsOnly ? findingNodes : scopedNodes
+    const matches = filterNodes.filter(node => `${node.label} ${node.path}`.toLowerCase().includes(query.toLowerCase()))
     if (!query.trim()) return matches
     const visibleIds = new Set(matches.map(node => node.id))
     matches.forEach(node => {
@@ -89,33 +122,34 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
       }
       visibleIds.add('folder:')
     })
-    return scopedNodes.filter(node => visibleIds.has(node.id))
-  }, [scopedNodes, query])
+    return filterNodes.filter(node => visibleIds.has(node.id))
+  }, [scopedNodes, findingNodes, findingsOnly, query])
+  const graphCandidates = isTracingDependencies ? dependencyTrace : visible
   const visibleNodes = useMemo(() => {
-    if (!viewport.width || !viewport.height) return largeProject ? [] : visible
+    if (!viewport.width || !viewport.height) return largeProject ? [] : graphCandidates
     const margin = 220
     const minX = -pan.x / zoom - margin
     const maxX = (viewport.width - pan.x) / zoom + margin
     const minY = -pan.y / zoom - margin
     const maxY = (viewport.height - pan.y) / zoom + margin
-    return visible.filter(node => node.x + 72 >= minX && node.x - 72 <= maxX && node.y + 26 >= minY && node.y - 26 <= maxY)
-  }, [visible, viewport, pan, zoom, largeProject])
+    return graphCandidates.filter(node => node.x + 72 >= minX && node.x - 72 <= maxX && node.y + 26 >= minY && node.y - 26 <= maxY)
+  }, [graphCandidates, viewport, pan, zoom, largeProject])
   const visibleIds = useMemo(() => new Set(visibleNodes.map(node => node.id)), [visibleNodes])
   const visibleEdges = useMemo(
-    () => project.edges.filter(edge => visibleIds.has(edge.source) && visibleIds.has(edge.target)),
-    [project.edges, visibleIds],
+    () => project.edges.filter(edge => visibleIds.has(edge.source) && visibleIds.has(edge.target) && (edge.kind !== 'dependency' || showDependencies)),
+    [project.edges, visibleIds, showDependencies],
   )
   const nodeById = new Map(project.nodes.map(node => [
     node.id,
     movingNode?.id === node.id ? { ...node, x: movingNode.x, y: movingNode.y } : node,
   ]))
   useEffect(() => {
-    if (!query.trim() || visible.length === 0) return
+    if (isTracingDependencies || !query.trim() || visible.length === 0) return
     const target = visible.find(node => `${node.label} ${node.path}`.toLowerCase().includes(query.toLowerCase())) || visible[0]
     const width = root.current?.parentElement?.clientWidth || 800
     const height = root.current?.parentElement?.clientHeight || 600
     setPan({ x: width / 2 - target.x * zoom, y: height / 2 - target.y * zoom })
-  }, [query, visible, zoom])
+  }, [query, visible, zoom, isTracingDependencies])
   const move = (event: React.PointerEvent) => {
     const activeNodeDrag = nodeDrag.current
     if (activeNodeDrag?.pointerId === event.pointerId) {
@@ -181,13 +215,13 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
     }
     setDrag(null)
   }
-  const fitGraph = useCallback((focusId?: string) => {
+  const fitGraph = useCallback((focusId?: string, nodesToFit = scopedNodes) => {
     const container = root.current?.parentElement
-    if (!container || scopedNodes.length === 0) return
+    if (!container || nodesToFit.length === 0) return
     const width = container.clientWidth
     const height = container.clientHeight
     if (!width || !height) return
-    const bounds = scopedNodes.reduce((result, node) => ({
+    const bounds = nodesToFit.reduce((result, node) => ({
       minX: Math.min(result.minX, node.x - 72),
       maxX: Math.max(result.maxX, node.x + 72),
       minY: Math.min(result.minY, node.y - 26),
@@ -198,13 +232,17 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
     const fitZoom = Math.min(.9, (width - 32) / graphWidth, (height - 32) / graphHeight)
     const keepReadable = largeProject && fitZoom < .72
     const nextZoom = keepReadable ? .72 : Math.max(.08, fitZoom)
-    const readableAnchor = scopedNodes.find(node => node.id === folderScope) || scopedNodes.find(node => node.id === 'folder:')
-    const focusTarget = (focusId && scopedNodes.find(node => node.id === focusId)) || (keepReadable ? readableAnchor : undefined)
+    const readableAnchor = nodesToFit.find(node => node.id === folderScope) || nodesToFit.find(node => node.id === 'folder:')
+    const focusTarget = (focusId && nodesToFit.find(node => node.id === focusId)) || (keepReadable ? readableAnchor : undefined)
     setZoom(nextZoom)
     setPan(focusTarget
       ? { x: width / 2 - focusTarget.x * nextZoom, y: height / 2 - focusTarget.y * nextZoom }
       : { x: width / 2 - ((bounds.minX + bounds.maxX) / 2) * nextZoom, y: height / 2 - ((bounds.minY + bounds.maxY) / 2) * nextZoom })
   }, [scopedNodes, folderScope, largeProject])
+  useEffect(() => {
+    if (!isTracingDependencies) return
+    fitGraph(selected || undefined, dependencyTrace)
+  }, [dependencyTrace, fitGraph, isTracingDependencies, selected])
   useEffect(() => {
     if (!focusRequest || handledFocusRevision.current === focusRequest.revision) return
     handledFocusRevision.current = focusRequest.revision
@@ -236,14 +274,18 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
         {visibleEdges.map(edge => {
           const source = nodeById.get(edge.source), target = nodeById.get(edge.target)
           if (!source || !target) return null
-          return <path key={`${edge.kind}-${edge.source}-${edge.target}`} className={`edge edge-${edge.kind}`} markerEnd={`url(#codeatlas-arrow-${edge.kind})`} d={`M ${source.x + 72} ${source.y} C ${(source.x + target.x) / 2} ${source.y}, ${(source.x + target.x) / 2} ${target.y}, ${target.x - 72} ${target.y}`} />
+          const selectedDependency = edge.kind === 'dependency' && (edge.source === selected || edge.target === selected)
+          return <path key={`${edge.kind}-${edge.source}-${edge.target}`} className={`edge edge-${edge.kind}${selectedDependency ? ' edge-selected' : ''}`} markerEnd={`url(#codeatlas-arrow-${edge.kind}${selectedDependency ? '-selected' : ''})`} d={`M ${source.x + 72} ${source.y} C ${(source.x + target.x) / 2} ${source.y}, ${(source.x + target.x) / 2} ${target.y}, ${target.x - 72} ${target.y}`} />
         })}
         <defs>
           <marker id="codeatlas-arrow-contains" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M 0 0 L 10 5 L 0 10 z" className="arrow-contains" />
           </marker>
           <marker id="codeatlas-arrow-dependency" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-            <path d="M 0 0 L 10 5 L 0 10 z" />
+            <path d="M 0 0 L 10 5 L 0 10 z" className="arrow-dependency" />
+          </marker>
+          <marker id="codeatlas-arrow-dependency-selected" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" className="arrow-dependency-selected" />
           </marker>
         </defs>
         {visibleNodes.map(originalNode => {
@@ -266,6 +308,11 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
         ? <span key={crumb.id || project.name} aria-current="page">{crumb.label}</span>
         : <button type="button" key={crumb.id || project.name} onClick={() => onScopeChange(crumb.id)}>{crumb.label}</button>)}
     </nav>}
+    <div className={`graph-tools ${breadcrumbs.length ? 'with-breadcrumb' : ''}`} role="toolbar" aria-label="Graph tools">
+      <button type="button" className={showDependencies ? 'active' : ''} aria-pressed={showDependencies} title={showDependencies ? 'Hide dependency arrows' : 'Show dependency arrows'} onClick={() => setShowDependencies(value => !value)}><GitBranch size={13}/>Dependencies</button>
+      <button type="button" className={findingsOnly ? 'active' : ''} aria-pressed={findingsOnly} disabled={!findingNodes.length} title={findingNodes.length ? 'Show only files with security, code-pattern, or TODO findings' : 'No code health findings in this project or folder'} onClick={() => { const next = !findingsOnly; setFindingsOnly(next); if (next) { setTraceTarget(null); const focus = findingNodes.find(node => node.id === selected)?.id || findingNodes.find(node => node.kind === 'file')?.id; fitGraph(focus, findingNodes) } }}><Filter size={13}/>Findings</button>
+      <button type="button" className={isTracingDependencies ? 'active' : ''} aria-pressed={isTracingDependencies} disabled={!canTraceDependencies || findingsOnly} title={findingsOnly ? 'Clear the Findings filter before tracing dependencies' : canTraceDependencies ? 'Show only this file and its direct dependencies' : 'Select a file that has dependency connections'} onClick={() => { const next = !isTracingDependencies; setTraceTarget(next ? selectedTraceTarget : null); if (next) { setShowDependencies(true); fitGraph(selected || undefined, dependencyTrace) } }}><Maximize2 size={13}/>{isTracingDependencies ? 'Show all' : 'Trace selected'}</button>
+    </div>
     {largeProject && <div className="graph-scale-hint">Large graph · search to jump to a file, then pan to explore</div>}
     <div className="zoom-controls"><button aria-label="Zoom out" title="Zoom out" onClick={() => setZoom(z => Math.max(.08, z - .1))}><Minus size={14}/></button><span>{Math.round(zoom * 100)}%</span><button aria-label="Zoom in" title="Zoom in" onClick={() => setZoom(z => Math.min(2.2, z + .1))}><Plus size={14}/></button><button aria-label={largeProject ? 'Show readable graph overview' : folderScope ? 'Fit visible files and folders' : 'Fit all files and folders'} title={largeProject ? 'Show readable graph overview' : folderScope ? 'Fit visible files and folders' : 'Fit all files and folders'} onClick={() => fitGraph()}><Maximize2 size={14}/></button><button aria-label="Reset graph view" title="Reset graph view" onClick={() => { setZoom(.72); setPan({ x: 30, y: 25 }) }}><RotateCcw size={14}/></button></div>
   </div>

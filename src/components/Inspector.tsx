@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { AlertTriangle, Bug, CheckCircle2, ChevronDown, ChevronRight, FileCode2, Folder, FolderOpen, LockKeyhole, StickyNote, Trash2 } from 'lucide-react'
+import { AlertTriangle, Bug, CheckCircle2, ChevronDown, ChevronRight, FileCode2, Folder, FolderOpen, GitBranch, LockKeyhole, StickyNote, Trash2 } from 'lucide-react'
 import type { GraphNode, ProjectData } from '../types'
 
 type Props = {
@@ -106,9 +106,22 @@ export function Inspector({ project, node, onNote, onDeleteNote, onOpen, onOpenF
   const draft = draftState.key === draftKey ? draftState.value : savedNote
   const isSaved = draftState.key !== draftKey || draftState.isSaved
 
-  const incoming = node ? project.edges.filter(edge => edge.target === node.id).length : 0
-  const outgoing = node ? project.edges.filter(edge => edge.source === node.id).length : 0
+  const incoming = node ? project.edges.filter(edge => edge.target === node.id && (node.kind === 'folder' || edge.kind === 'dependency')).length : 0
+  const outgoing = node ? project.edges.filter(edge => edge.source === node.id && (node.kind === 'folder' || edge.kind === 'dependency')).length : 0
   const childCount = node ? project.edges.filter(edge => edge.kind === 'contains' && edge.source === node.id).length : 0
+  const dependencies = useMemo(() => {
+    if (!node || node.kind !== 'file') return null
+    const nodes = new Map(project.nodes.map(item => [item.id, item]))
+    const uses = project.edges
+      .filter(edge => edge.kind === 'dependency' && edge.source === node.id)
+      .map(edge => nodes.get(edge.target))
+      .filter((item): item is GraphNode => Boolean(item))
+    const usedBy = project.edges
+      .filter(edge => edge.kind === 'dependency' && edge.target === node.id)
+      .map(edge => nodes.get(edge.source))
+      .filter((item): item is GraphNode => Boolean(item))
+    return { uses, usedBy }
+  }, [node, project.edges, project.nodes])
   const saveNote = () => {
     if (!node || draft === savedNote) return
     onNote(node.path, draft)
@@ -149,6 +162,20 @@ export function Inspector({ project, node, onNote, onDeleteNote, onOpen, onOpenF
             : <div className="status-good"><CheckCircle2 size={15}/><span>No TODO markers</span></div>}
           <div className={node.test ? 'status-good' : 'status-warning'}>{node.test ? <CheckCircle2 size={15}/> : <AlertTriangle size={15}/>}<span>{node.test ? 'Test file' : 'No test naming match'}</span></div>
         </div>}
+        {dependencies && <section className="dependency-inspector" aria-label="Module dependencies">
+          <h3><GitBranch size={14}/>Dependencies</h3>
+          {dependencies.uses.length === 0 && dependencies.usedBy.length === 0
+            ? <p>No local dependency connections found.</p>
+            : <>
+              {(['uses', 'usedBy'] as const).map(direction => {
+                const items = direction === 'uses' ? dependencies.uses : dependencies.usedBy
+                return <div className="dependency-group" key={direction}>
+                  <strong>{direction === 'uses' ? 'Uses' : 'Used by'} <span>{items.length}</span></strong>
+                  {items.map(item => <button type="button" key={item.id} title={`Focus ${item.path} in graph`} onClick={() => onFocus(item.id)}>{item.path}</button>)}
+                </div>
+              })}
+            </>}
+        </section>}
         <label className="note-label" htmlFor="architecture-note"><StickyNote size={14}/>{node.kind === 'folder' ? 'Folder note' : 'Architecture note'}</label>
         <textarea id="architecture-note" className="architecture-note" value={draft} onChange={event => setDraftState({ key: draftKey, value: event.target.value, isSaved: false })} onKeyDown={handleNoteKeyDown} placeholder="Document intent, constraints, or follow-up work…"/>
         <div className="note-actions"><span aria-live="polite">{isSaved ? 'Saved on this device' : 'Unsaved changes'} · Enter saves; Shift+Enter adds a line</span><div><button type="button" onClick={saveNote} disabled={draft === savedNote}><StickyNote size={13}/>Save note</button>{savedNote && <button type="button" className="delete-note-button" onClick={deleteNote} aria-label={`Delete note for ${node.label}`} title="Delete note"><Trash2 size={13}/></button>}</div></div>
