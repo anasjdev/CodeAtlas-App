@@ -51,17 +51,20 @@ function App() {
     if (project) saveProject(project).catch(() => setError('The project could not be saved locally.'))
   }, [project])
 
-  const importFiles = async (files: SourceFile[], projectName?: string) => {
-    if (!files.length) {
-      setError('No supported source files were found in that folder.')
+  const importFiles = async (files: SourceFile[], projectName?: string, folders: string[] = []) => {
+    if (!files.length && !folders.length) {
+      setError('No files or folders were found in that project.')
       return
     }
     setLoading(true)
     setError('')
     try {
-      const name = projectName || files[0].path.split('/')[0] || 'Untitled project'
-      setProject(buildProject(name, files))
+      const name = projectName || files[0]?.path.split('/')[0] || 'Untitled project'
+      setProject(buildProject(name, files, folders))
       setSelected(null)
+      setQuery('')
+      setOpenFile(null)
+      setOpenLine(null)
       setView('graph')
     } finally {
       setLoading(false)
@@ -77,7 +80,8 @@ function App() {
       setLoading(true)
       try {
         const handle = await showDirectoryPicker.call(window)
-        await importFiles(await readDirectory(handle), handle.name)
+        const scan = await readDirectory(handle)
+        await importFiles(scan.files, handle.name, scan.folders)
       } catch (reason) {
         if (!(reason instanceof DOMException && reason.name === 'AbortError')) setError('The selected folder could not be read.')
       } finally {
@@ -100,7 +104,12 @@ function App() {
       const selectedFiles = [...event.target.files]
       const relativePath = (selectedFiles[0] as File & { webkitRelativePath?: string }).webkitRelativePath
       const projectName = relativePath?.split('/')[0]
-      await importFiles(await readFileList(event.target.files), projectName)
+      const files = await readFileList(event.target.files)
+      const rootPrefix = projectName ? `${projectName}/` : ''
+      const relativeFiles = rootPrefix
+        ? files.map(file => file.path.startsWith(rootPrefix) ? { ...file, path: file.path.slice(rootPrefix.length) } : file)
+        : files
+      await importFiles(relativeFiles, projectName)
     } catch {
       setError('The selected folder could not be parsed.')
     } finally {
@@ -178,6 +187,13 @@ function App() {
     setProject({ ...project, notes: { ...project.notes, [path]: value } })
   }
 
+  const openInspectorSource = (path: string, finding?: 'error' | 'security' | 'todo') => {
+    const source = project?.files.find(file => file.path === path)
+    const location = finding && source ? findFindingLocations(source.content)[finding] : undefined
+    setOpenFile(path)
+    setOpenLine(location?.line || null)
+  }
+
   const navigateView = (nextView: 'graph' | 'health' | 'notes') => {
     if (!project) {
       setError('Open a project to use this view.')
@@ -193,7 +209,7 @@ function App() {
       <button className="mobile-menu" onClick={() => setMobileNav(!mobileNav)}><Menu size={18}/></button>
       <div className="wordmark"><span><Network size={18}/></span><strong>CodeAtlas</strong><small>LOCAL ARCHITECTURE</small></div>
       <div className="top-actions">
-        <button onClick={openDirectory} disabled={loading}><FolderOpen size={15}/>{loading ? 'Reading…' : 'Open folder'}</button>
+        <button onClick={openDirectory} disabled={loading}><FolderOpen size={15}/>{loading ? 'Reading…' : project ? 'Open another folder' : 'Open folder'}</button>
         <button onClick={exportJson}><FileJson size={15}/>JSON</button>
         <button onClick={exportMarkdown}><Download size={15}/>Markdown</button>
         <button onClick={exportHtml}><Archive size={15}/>Export</button>
@@ -223,7 +239,7 @@ function App() {
           <div className="project-stats"><span><strong>{project.nodes.filter(node => node.kind === 'file').length}</strong>files</span><span><strong>{Math.max(0, project.nodes.filter(node => node.kind === 'folder').length - 1)}</strong>folders</span><span><strong>{project.edges.filter(edge => edge.kind === 'dependency').length}</strong>dependencies</span><span><strong>{issues.length}</strong>findings</span></div>
           <label className="search"><Search size={14}/><input aria-label="Search modules and file paths" value={query} onChange={e => setQuery(e.target.value)} placeholder="Find index.html or a file…"/>{query && <span className="search-count">{searchMatches.length} match{searchMatches.length === 1 ? '' : 'es'}</span>}<button className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}><X size={13}/></button></label>
         </div>
-        {view === 'graph' && <div className="workspace-body"><GraphCanvas project={project} selected={selected} onSelect={setSelected} onOpen={id => { setOpenFile(id); setOpenLine(null) }} query={query}/><Inspector project={project} node={selectedNode} onNote={updateNote}/></div>}
+        {view === 'graph' && <div className="workspace-body"><GraphCanvas project={project} selected={selected} onSelect={setSelected} onOpen={id => { setOpenFile(id); setOpenLine(null) }} query={query}/><Inspector key={selectedNode?.id || 'empty'} project={project} node={selectedNode} onNote={updateNote} onOpen={openInspectorSource}/></div>}
         {view === 'health' && <div className="health-view">
           <div className="health-summary"><ShieldCheck size={28}/><h2>Health & Security</h2><p>{issues.length === 0 ? 'No automated findings.' : `${issues.length} findings worth reviewing.`}</p></div>
           <div className="health-tabs">
@@ -235,10 +251,23 @@ function App() {
           <div className="issue-grid">{visibleIssues.map((issue,index) => <button key={`${issue.path}-${index}`} className={`severity-${issue.severity}`} title={issue.snippet || issue.detail} onClick={() => { setSelected(issue.path || null); setOpenFile(issue.path || null); setOpenLine(issue.line || null) }}><AlertTriangle size={15}/><div><strong>{issue.label}</strong><span>{issue.detail}</span>{issue.line && <code>Line {issue.line}: {issue.snippet}</code>}</div></button>)}</div>
           {visibleIssues.length === 0 && <div className="empty-notes"><ShieldCheck size={24}/><span>No findings in this category.</span></div>}
         </div>}
-        {view === 'notes' && <div className="notes-view"><h2>Architecture notes</h2><p>Decision records and implementation context attached to modules.</p>{Object.entries(project.notes).filter(([,note]) => note).map(([path,note]) => <article key={path}><code>{path}</code><p>{note}</p></article>)}{Object.values(project.notes).every(note => !note) && <div className="empty-notes"><StickyNote size={24}/><span>Select a module in the graph and add its first architecture note.</span></div>}</div>}
+        {view === 'notes' && <div className="notes-view"><h2>Architecture notes</h2><p>Decision records and implementation context attached to modules.</p>{Object.entries(project.notes).filter(([,note]) => note).map(([path,note]) => <button type="button" className="note-card" key={path} onClick={() => { const target = project.nodes.find(node => node.path === path); setSelected(target?.id || (path === '' ? 'folder:' : null)); setQuery(''); setView('graph') }}><code>{path || project.name}</code><span>{note}</span></button>)}{Object.values(project.notes).every(note => !note) && <div className="empty-notes"><StickyNote size={24}/><span>Select a module in the graph and add its first architecture note.</span></div>}</div>}
       </section>}
       {openSourceFile && <CodeViewer file={openSourceFile} line={openLine} onClose={() => { setOpenFile(null); setOpenLine(null) }}/>}
     </main>
+    <section className="seo-guide" aria-labelledby="seo-guide-title">
+      <div>
+        <span className="eyebrow">CODEBASE VISUALIZATION</span>
+        <h2 id="seo-guide-title">See how your project fits together.</h2>
+        <details>
+          <summary>Explore CodeAtlas, a local code architecture and dependency graph tool</summary>
+          <p>CodeAtlas is a free, private codebase visualization tool for developers. Map project folders and source files as parent-to-child nodes, follow module dependencies, and search repeated filenames by their full paths.</p>
+          <h3>Understand code structure without uploading your repository</h3>
+          <p>Open a project locally to explore its repository structure, review common security patterns, find TODOs and likely errors, identify test gaps, and keep architecture notes beside the relevant files. Your code stays in the browser; CodeAtlas does not require an account or send project files to a server.</p>
+          <p>Use CodeAtlas as a visual codebase explorer, source-code dependency graph, local code architecture map, and lightweight code health review for web projects and other readable source files.</p>
+        </details>
+      </div>
+    </section>
     <footer><span><ShieldCheck size={13}/>Your project stays on this device</span><a href="https://anasjdev.github.io/MY_SKILLS/" target="_blank" rel="noopener noreferrer"><ExternalLink size={13}/>Built by Anas Interactive</a></footer>
   </div>
 }

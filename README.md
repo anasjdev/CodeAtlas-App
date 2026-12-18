@@ -19,9 +19,11 @@ npm run build
 
 Choose a project folder. CodeAtlas maps files under their parent folders and draws separate containment and dependency arrows. Every file outside the excluded generated/dependency directories appears in the graph, including binary or oversized files; binary files and files larger than 2 MB are listed without a source preview.
 
-CodeAtlas skips `node_modules`, `.git`, `dist`, `build`, `coverage`, `.vite`, and `.next`. It analyzes readable text files locally, including code, markup, configuration, and documentation; folder-picker support may vary by browser.
+CodeAtlas skips `node_modules`, `.git`, `dist`, `build`, `coverage`, `.vite`, and `.next`. It analyzes readable text files locally, including code, markup, configuration, and documentation. Browsers with the native folder picker also include empty folders in the hierarchy.
 
 Health and security checks use local pattern matching for common provider keys, AWS secret keys, bearer/JWT credentials, database URLs, private keys, risky `eval`/HTML injection patterns, and insecure HTTP URLs. Credential material is redacted in finding snippets, but remains visible in the local source viewer. These heuristics can produce false positives or miss unsupported formats, so review findings manually.
+
+The public app includes a crawlable CodeAtlas guide, focused search keywords, canonical and social metadata, SoftwareApplication structured data, a sitemap, and a robots policy. The interactive project workspace remains separate from the below-the-fold guide.
 
 The app has no backend and does not upload project files.
 

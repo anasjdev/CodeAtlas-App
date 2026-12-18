@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Minus, Plus, RotateCcw } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Maximize2, Minus, Plus, RotateCcw } from 'lucide-react'
 import type { ProjectData } from '../types'
 
 type Props = { project: ProjectData; selected: string | null; onSelect: (id: string) => void; onOpen: (id: string) => void; query: string }
@@ -9,12 +9,25 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, query }: Prop
   const [pan, setPan] = useState({ x: 30, y: 25 })
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null)
   const root = useRef<SVGSVGElement>(null)
-  const visible = useMemo(() => project.nodes.filter(node => `${node.label} ${node.path}`.toLowerCase().includes(query.toLowerCase())), [project.nodes, query])
+  const visible = useMemo(() => {
+    const matches = project.nodes.filter(node => `${node.label} ${node.path}`.toLowerCase().includes(query.toLowerCase()))
+    if (!query.trim()) return matches
+    const visibleIds = new Set(matches.map(node => node.id))
+    matches.forEach(node => {
+      let path = node.kind === 'file' ? node.path.split('/').slice(0, -1).join('/') : node.path
+      while (path) {
+        visibleIds.add(`folder:${path}`)
+        path = path.split('/').slice(0, -1).join('/')
+      }
+      visibleIds.add('folder:')
+    })
+    return project.nodes.filter(node => visibleIds.has(node.id))
+  }, [project.nodes, query])
   const visibleIds = new Set(visible.map(node => node.id))
   const nodeById = new Map(project.nodes.map(node => [node.id, node]))
   useEffect(() => {
     if (!query.trim() || visible.length === 0) return
-    const target = visible[0]
+    const target = visible.find(node => `${node.label} ${node.path}`.toLowerCase().includes(query.toLowerCase())) || visible[0]
     const width = root.current?.parentElement?.clientWidth || 800
     const height = root.current?.parentElement?.clientHeight || 600
     setPan({ x: width / 2 - target.x * zoom, y: height / 2 - target.y * zoom })
@@ -24,9 +37,33 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, query }: Prop
     setPan({ x: pan.x + event.clientX - drag.x, y: pan.y + event.clientY - drag.y })
     setDrag({ x: event.clientX, y: event.clientY })
   }
+  const fitGraph = useCallback(() => {
+    const container = root.current?.parentElement
+    if (!container || project.nodes.length === 0) return
+    const width = container.clientWidth
+    const height = container.clientHeight
+    if (!width || !height) return
+    const bounds = project.nodes.reduce((result, node) => ({
+      minX: Math.min(result.minX, node.x - 72),
+      maxX: Math.max(result.maxX, node.x + 72),
+      minY: Math.min(result.minY, node.y - 26),
+      maxY: Math.max(result.maxY, node.y + 26),
+    }), { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity })
+    const graphWidth = bounds.maxX - bounds.minX + 80
+    const graphHeight = bounds.maxY - bounds.minY + 80
+    const nextZoom = Math.max(.08, Math.min(.9, (width - 32) / graphWidth, (height - 32) / graphHeight))
+    setZoom(nextZoom)
+    setPan({
+      x: width / 2 - ((bounds.minX + bounds.maxX) / 2) * nextZoom,
+      y: height / 2 - ((bounds.minY + bounds.maxY) / 2) * nextZoom,
+    })
+  }, [project.nodes])
+  useEffect(() => {
+    fitGraph()
+  }, [fitGraph])
   const wheel = (event: React.WheelEvent) => {
     event.preventDefault()
-    setZoom(value => Math.max(0.25, Math.min(2.2, value - event.deltaY * 0.001)))
+    setZoom(value => Math.max(0.08, Math.min(2.2, value - event.deltaY * 0.001)))
   }
   return <div className="graph-shell">
     <svg ref={root} className="graph" onPointerDown={e => setDrag({ x: e.clientX, y: e.clientY })} onPointerMove={move} onPointerUp={() => setDrag(null)} onPointerCancel={() => setDrag(null)} onWheel={wheel}>
@@ -54,6 +91,6 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, query }: Prop
         </g>)}
       </g>
     </svg>
-    <div className="zoom-controls"><button onClick={() => setZoom(z => Math.max(.25, z - .1))}><Minus size={14}/></button><span>{Math.round(zoom * 100)}%</span><button onClick={() => setZoom(z => Math.min(2.2, z + .1))}><Plus size={14}/></button><button onClick={() => { setZoom(.72); setPan({ x: 30, y: 25 }) }}><RotateCcw size={14}/></button></div>
+    <div className="zoom-controls"><button aria-label="Zoom out" title="Zoom out" onClick={() => setZoom(z => Math.max(.08, z - .1))}><Minus size={14}/></button><span>{Math.round(zoom * 100)}%</span><button aria-label="Zoom in" title="Zoom in" onClick={() => setZoom(z => Math.min(2.2, z + .1))}><Plus size={14}/></button><button aria-label="Fit all files and folders" title="Fit all files and folders" onClick={fitGraph}><Maximize2 size={14}/></button><button aria-label="Reset graph view" title="Reset graph view" onClick={() => { setZoom(.72); setPan({ x: 30, y: 25 }) }}><RotateCcw size={14}/></button></div>
   </div>
 }

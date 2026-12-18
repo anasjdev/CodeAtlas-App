@@ -7,24 +7,60 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="google-site-verification" content="SRDoUBk6adfovfpD_oNQG4BuT_fqkUjoUKlzWg_xtz0" />
     <meta name="theme-color" content="#0b0b0d" />
-    <meta name="description" content="CodeAtlas maps local codebases into an interactive architecture graph. Explore dependencies, TODOs, tests, and module decisions privately in your browser." />
-    <meta property="og:title" content="CodeAtlas — Local Codebase Architecture Explorer" />
-    <meta property="og:description" content="A private, offline-capable visual codebase explorer for developers." />
+    <meta name="application-name" content="CodeAtlas" />
+    <meta name="author" content="Anas Interactive" />
+    <meta name="robots" content="index,follow,max-image-preview:large" />
+    <meta name="description" content="Visualize codebase folders, files, and dependencies with CodeAtlas, a free local architecture explorer. Review security patterns, TODOs, and test gaps in your browser." />
+    <meta name="keywords" content="codebase visualization, code architecture explorer, source code dependency graph, repository structure map, local code analysis, code health scanner, developer tools, CodeAtlas" />
+    <link rel="canonical" href="https://anasjdev.github.io/CodeAtlas-App/" />
+    <meta property="og:site_name" content="CodeAtlas" />
+    <meta property="og:title" content="CodeAtlas — Free Local Codebase Architecture Explorer" />
+    <meta property="og:description" content="Map repository folders, source files, and dependencies. Review code health locally, without uploading your project." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://anasjdev.github.io/CodeAtlas-App/" />
     <meta property="og:image" content="https://anasjdev.github.io/CodeAtlas-App/social-card.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="CodeAtlas — local codebase architecture explorer" />
+    <meta property="og:image:alt" content="CodeAtlas local codebase architecture and dependency graph explorer" />
+    <meta property="og:locale" content="en_US" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="CodeAtlas — Local Codebase Architecture Explorer" />
-    <meta name="twitter:description" content="A private, offline-capable visual codebase explorer for developers." />
+    <meta name="twitter:title" content="CodeAtlas — Free Local Codebase Architecture Explorer" />
+    <meta name="twitter:description" content="Map repository folders, source files, and dependencies. Review code health locally, without uploading your project." />
     <meta name="twitter:image" content="https://anasjdev.github.io/CodeAtlas-App/social-card.png" />
-    <meta name="twitter:image:alt" content="CodeAtlas — local codebase architecture explorer" />
-    <title>CodeAtlas — Local Codebase Architecture Explorer</title>
+    <meta name="twitter:image:alt" content="CodeAtlas local codebase architecture and dependency graph explorer" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "CodeAtlas",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Any web browser",
+        "url": "https://anasjdev.github.io/CodeAtlas-App/",
+        "description": "A free local-first codebase architecture explorer that maps folders, files, and dependencies and reviews common code health patterns in the browser.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "featureList": [
+          "Interactive folder and file hierarchy graph",
+          "Source-code dependency visualization",
+          "Local security-pattern and code-health review",
+          "Private browser-based project analysis"
+        ]
+      }
+    </script>
+    <title>CodeAtlas — Free Local Codebase Architecture Explorer</title>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <main>
+        <h1>CodeAtlas — Free Local Codebase Architecture Explorer</h1>
+        <p>Visualize project folders, source files, and dependencies with a private codebase graph. CodeAtlas reviews common security patterns, TODOs, errors, and test gaps locally in your browser.</p>
+        <p>JavaScript is required to open and analyze a local project folder.</p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

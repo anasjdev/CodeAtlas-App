@@ -47,3 +47,24 @@
 .folder-dot{fill:#a78bfa}
 .language-dot.folder-dot{background:#a78bfa}
 .unavailable-preview{margin:24px;color:#a1a1aa;font-size:12px;line-height:1.6}
+.health-list button{width:100%;display:flex;align-items:center;gap:7px;padding:9px;border:1px solid #27272a;border-radius:6px;background:#101012;text-align:left;font-size:9px;color:#a1a1aa}
+.health-list button:hover{filter:brightness(1.16)}
+.health-list button:focus-visible,.note-label:focus-visible{outline:2px solid #a78bfa;outline-offset:2px}
+.note-label{cursor:pointer}
+.seo-guide{padding:52px 24px 76px;border-top:1px solid #27272a;background:#101012}
+.seo-guide>div{max-width:920px;margin:0 auto}
+.seo-guide h2{margin:12px 0 18px;font-size:clamp(22px,3vw,34px);letter-spacing:-.04em;color:#f4f4f5}
+.seo-guide details{color:#a1a1aa;font-size:13px;line-height:1.75}
+.seo-guide summary{width:fit-content;color:#c4b5fd;cursor:pointer}
+.seo-guide details p{max-width:780px}
+.seo-guide h3{margin:24px 0 8px;color:#e4e4e7;font-size:15px}
+@media(max-width:820px){.seo-guide{padding:34px 20px 58px}}
+.note-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
+.note-actions>span{font-size:8px;line-height:1.5;color:#71717a}
+.note-actions button{display:flex;align-items:center;gap:5px;flex:none;border:1px solid #6d4bb3;border-radius:5px;padding:7px 8px;background:#241a35;color:#ddd6fe;font-size:9px}
+.note-actions button:hover:not(:disabled){background:#34234d}
+.note-actions button:disabled{opacity:.5;cursor:default}
+.notes-view .note-card{display:block;width:100%;margin-top:12px;padding:18px;border:1px solid #27272a;border-radius:8px;background:#16161a;text-align:left}
+.notes-view .note-card:hover{border-color:#8b5cf6}
+.notes-view .note-card code{display:block;font:9px JetBrains Mono,monospace;color:#8b5cf6}
+.notes-view .note-card span{display:block;margin-top:10px;font-size:12px;line-height:1.7;white-space:pre-wrap;color:#d4d4d8}

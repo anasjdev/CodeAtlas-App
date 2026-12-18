@@ -34,6 +34,7 @@ export type GraphEdge = { source: string; target: string; kind: 'dependency' | '
 export type ProjectData = {
   name: string
   files: SourceFile[]
+  folders: string[]
   nodes: GraphNode[]
   edges: GraphEdge[]
   notes: Record<string, string>

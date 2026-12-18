@@ -143,7 +143,9 @@ const layoutNodes = (nodes: GraphNode[], edges: GraphEdge[]) => {
   const incoming = new Map<string, number>()
   nodes.forEach(node => incoming.set(node.id, 0))
   edges.filter(edge => edge.kind === 'contains').forEach(edge => {
-    children.set(edge.source, [...(children.get(edge.source) || []), edge.target])
+    const siblings = children.get(edge.source)
+    if (siblings) siblings.push(edge.target)
+    else children.set(edge.source, [edge.target])
     incoming.set(edge.target, (incoming.get(edge.target) || 0) + 1)
   })
   const levels = new Map<string, number>()
@@ -169,17 +171,19 @@ const layoutNodes = (nodes: GraphNode[], edges: GraphEdge[]) => {
     columns.set(level, column)
   })
   columns.forEach(column => column.sort((a, b) => `${a.group}/${a.label}`.localeCompare(`${b.group}/${b.label}`)))
+  const rows = new Map<string, number>()
+  columns.forEach(column => column.forEach((node, row) => rows.set(node.id, row)))
   return nodes.map(node => {
     const level = levels.get(node.id) || 0
-    const row = (columns.get(level) || []).indexOf(node)
+    const row = rows.get(node.id) || 0
     return { ...node, x: 130 + level * 300, y: 120 + row * 112 }
   })
 }
 
-export function buildProject(name: string, files: SourceFile[]): ProjectData {
+export function buildProject(name: string, files: SourceFile[], folders: string[] = []): ProjectData {
   const paths = new Set(files.map(file => normalize(file.path)))
   const nodes: GraphNode[] = []
-  const folderPaths = new Set<string>()
+  const folderPaths = new Set(folders.map(normalize).filter(Boolean))
   files.forEach(file => {
     const path = normalize(file.path)
     const parts = path.split('/').slice(0, -1)
@@ -251,8 +255,14 @@ export function buildProject(name: string, files: SourceFile[]): ProjectData {
       if (target && target !== source) edges.push({ source, target, kind: 'dependency' })
     })
   })
-  const dedupedEdges = edges.filter((edge, index) => edges.findIndex(item => item.source === edge.source && item.target === edge.target && item.kind === edge.kind) === index)
-  return { name, files, nodes: layoutNodes(nodes, dedupedEdges), edges: dedupedEdges, notes: {}, createdAt: Date.now() }
+  const seenEdges = new Set<string>()
+  const dedupedEdges = edges.filter(edge => {
+    const key = `${edge.kind}\0${edge.source}\0${edge.target}`
+    if (seenEdges.has(key)) return false
+    seenEdges.add(key)
+    return true
+  })
+  return { name, files, folders: [...folderPaths], nodes: layoutNodes(nodes, dedupedEdges), edges: dedupedEdges, notes: {}, createdAt: Date.now() }
 }
 
 export function parseFile(path: string, content: string, size = new Blob([content]).size, readable = true): SourceFile {
@@ -276,7 +286,7 @@ export function parseFile(path: string, content: string, size = new Blob([conten
 }
 
 const isBinary = (bytes: Uint8Array, mimeType: string) => {
-  if (/^(?:image|audio|video|font)\//i.test(mimeType)) return true
+  if (/^(?:audio|video|font)\//i.test(mimeType) || (/^image\//i.test(mimeType) && mimeType.toLowerCase() !== 'image/svg+xml')) return true
   const sample = bytes.subarray(0, Math.min(bytes.length, 8192))
   if (sample.includes(0)) return true
   let controls = 0
@@ -294,19 +304,24 @@ async function sourceFileFromHandle(path: string, handle: FileSystemFileHandle):
   return parseFile(path, await file.text(), file.size)
 }
 
-export async function readDirectory(handle: FileSystemDirectoryHandle): Promise<SourceFile[]> {
+export async function readDirectory(handle: FileSystemDirectoryHandle): Promise<{ files: SourceFile[]; folders: string[] }> {
   const files: SourceFile[] = []
+  const folders: string[] = []
   async function walk(directory: FileSystemDirectoryHandle, prefix = '') {
     for await (const entry of directory.values()) {
       if (entry.kind === 'directory') {
-        if (!ignored.has(entry.name)) await walk(entry as FileSystemDirectoryHandle, `${prefix}${entry.name}/`)
+        if (!ignored.has(entry.name)) {
+          const path = `${prefix}${entry.name}`
+          folders.push(path)
+          await walk(entry as FileSystemDirectoryHandle, `${path}/`)
+        }
       } else {
         files.push(await sourceFileFromHandle(`${prefix}${entry.name}`, entry as FileSystemFileHandle))
       }
     }
   }
   await walk(handle)
-  return files
+  return { files, folders }
 }
 
 export function readFileList(fileList: FileList): Promise<SourceFile[]> {
