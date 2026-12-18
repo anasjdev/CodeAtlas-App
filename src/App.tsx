@@ -314,7 +314,7 @@ function App() {
       <button className="mobile-menu" onClick={() => setMobileNav(!mobileNav)}><Menu size={18}/></button>
       <div className="wordmark"><span><Network size={18}/></span><strong>CodeAtlas</strong><small>LOCAL ARCHITECTURE</small></div>
       <div className="top-actions">
-        <button onClick={openDirectory} disabled={loading}><FolderOpen size={15}/>{loading ? 'Reading…' : project ? 'Open another folder' : 'Open folder'}</button>
+        <button onClick={openDirectory} disabled={loading} aria-label={loading ? 'Reading project folder' : project ? 'Open another folder' : 'Open folder'} title={loading ? 'Reading project folder' : project ? 'Open another folder' : 'Open folder'}><FolderOpen size={15}/>{loading ? 'Reading…' : project ? 'Open another folder' : 'Open folder'}</button>
         <button type="button" aria-label="Open onboarding guide" onClick={openGuide}><CircleHelp size={15}/>Guide</button>
         <button onClick={exportJson} aria-label="Export JSON backup"><FileJson size={15}/>JSON</button>
         <button onClick={exportMarkdown}><Download size={15}/>Markdown</button>

@@ -173,16 +173,124 @@
 
 @media (max-width: 820px) {
   .inspector {
-    width: min(310px, 90vw);
-    flex-basis: auto;
+    position: absolute;
+    z-index: 10;
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: var(--mobile-inspector-height);
+    min-height: 150px;
+    flex: none;
+    border-top: 1px solid #27272a;
+    border-left: 0;
+    padding: 14px;
   }
 
   .graph-tools {
-    top: 58px;
+    top: 8px;
     left: 10px;
   }
 
   .graph-tools.with-breadcrumb {
-    top: 58px;
+    top: 48px;
+  }
+
+  .workspace-graph {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .workspace-graph .workspace-head {
+    height: auto;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 9px;
+    padding: 10px 12px;
+  }
+
+  .workspace-graph .workspace-head > div:first-child {
+    order: 1;
+    flex: 0 0 100%;
+    min-width: 0;
+  }
+
+  .workspace-graph .workspace-head h1 {
+    overflow-wrap: anywhere;
+    font-size: clamp(15px, 4vw, 18px);
+  }
+
+  .workspace-graph .project-stats {
+    order: 2;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+    width: 100%;
+    margin: 0;
+  }
+
+  .workspace-graph .project-stats span {
+    text-align: center;
+  }
+
+  .workspace-graph .search {
+    order: 3;
+    flex: 0 0 100%;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .workspace-graph .workspace-body {
+    position: relative;
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+    padding-bottom: var(--mobile-inspector-height);
+  }
+
+  .workspace-graph .zoom-controls {
+    bottom: 10px;
+    left: 10px;
+  }
+
+  .topbar {
+    gap: 4px;
+    padding: 0 8px;
+  }
+
+  .top-actions {
+    gap: 4px;
+  }
+
+  .top-actions button {
+    padding: 7px;
+  }
+}
+
+@media (max-width: 520px) {
+  .codeatlas {
+    --mobile-inspector-height: min(32vh, 280px);
+  }
+
+  .topbar .wordmark {
+    gap: 6px;
+  }
+
+  .topbar .wordmark strong {
+    font-size: 11px;
+  }
+
+  .top-actions button:first-child,
+  .top-actions button:nth-child(2) {
+    gap: 0;
+    padding: 8px;
+    font-size: 0;
+  }
+}
+
+@media (min-width: 521px) and (max-width: 820px) {
+  .codeatlas {
+    --mobile-inspector-height: min(30vh, 260px);
   }
 }

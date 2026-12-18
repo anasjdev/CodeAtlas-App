@@ -41,6 +41,7 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
   const lastFolderPress = useRef<{ id: string; time: number } | null>(null)
   const autoFitVersion = useRef<string | null>(null)
   const handledFocusRevision = useRef<number>(-1)
+  const previousViewport = useRef({ width: 0, height: 0 })
   const root = useRef<SVGSVGElement>(null)
   useEffect(() => {
     const shell = root.current?.parentElement
@@ -169,24 +170,45 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
     const maxX = (viewport.width - pan.x) / zoom + margin
     const minY = -pan.y / zoom - margin
     const maxY = (viewport.height - pan.y) / zoom + margin
-    return graphCandidates.filter(node => node.x + 72 >= minX && node.x - 72 <= maxX && node.y + 26 >= minY && node.y - 26 <= maxY)
-  }, [graphCandidates, viewport, pan, zoom, largeProject])
-  const visibleIds = useMemo(() => new Set(visibleNodes.map(node => node.id)), [visibleNodes])
-  const visibleEdges = useMemo(
-    () => project.edges.filter(edge => visibleIds.has(edge.source) && visibleIds.has(edge.target) && (edge.kind !== 'dependency' || showDependencies)),
-    [project.edges, visibleIds, showDependencies],
-  )
-  const nodeById = new Map(project.nodes.map(node => [
+    return graphCandidates.filter(node => {
+      const x = movingNode?.id === node.id ? movingNode.x : node.x
+      const y = movingNode?.id === node.id ? movingNode.y : node.y
+      return x + 72 >= minX && x - 72 <= maxX && y + 26 >= minY && y - 26 <= maxY
+    })
+  }, [graphCandidates, viewport, pan, zoom, largeProject, movingNode])
+  const candidateIds = useMemo(() => new Set(graphCandidates.map(node => node.id)), [graphCandidates])
+  const nodeById = useMemo(() => new Map(project.nodes.map(node => [
     node.id,
     movingNode?.id === node.id ? { ...node, x: movingNode.x, y: movingNode.y } : node,
-  ]))
+  ])), [project.nodes, movingNode])
+  const visibleEdges = useMemo(() => {
+    if (!viewport.width || !viewport.height) return []
+    const margin = 220
+    const minX = -pan.x / zoom - margin
+    const maxX = (viewport.width - pan.x) / zoom + margin
+    const minY = -pan.y / zoom - margin
+    const maxY = (viewport.height - pan.y) / zoom + margin
+    return project.edges.filter(edge => {
+      if (!candidateIds.has(edge.source) || !candidateIds.has(edge.target) || (edge.kind === 'dependency' && !showDependencies)) return false
+      const source = nodeById.get(edge.source)
+      const target = nodeById.get(edge.target)
+      if (!source || !target) return false
+      const controlX = (source.x + target.x) / 2
+      const edgeMinX = Math.min(source.x + 72, target.x - 72, controlX)
+      const edgeMaxX = Math.max(source.x + 72, target.x - 72, controlX)
+      return edgeMaxX >= minX && edgeMinX <= maxX
+        && Math.max(source.y, target.y) >= minY
+        && Math.min(source.y, target.y) <= maxY
+    })
+  }, [project.edges, candidateIds, showDependencies, nodeById, viewport, pan, zoom])
   useEffect(() => {
     if (isTracingDependencies || !query.trim() || visible.length === 0) return
     const target = visible.find(node => `${node.label} ${node.path}`.toLowerCase().includes(query.toLowerCase())) || visible[0]
     const width = root.current?.parentElement?.clientWidth || 800
     const height = root.current?.parentElement?.clientHeight || 600
-    setPan({ x: width / 2 - target.x * zoom, y: height / 2 - target.y * zoom })
-  }, [query, visible, zoom, isTracingDependencies])
+    const topInset = width <= 820 ? Math.min(folderScope ? 134 : 92, height * .38) : 0
+    setPan({ x: width / 2 - target.x * zoom, y: topInset + (height - topInset) / 2 - target.y * zoom })
+  }, [query, visible, zoom, isTracingDependencies, folderScope])
   const move = (event: React.PointerEvent) => {
     const activeNodeDrag = nodeDrag.current
     if (activeNodeDrag?.pointerId === event.pointerId) {
@@ -200,7 +222,9 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
       return
     }
     if (!drag) return
-    setPan({ x: pan.x + event.clientX - drag.x, y: pan.y + event.clientY - drag.y })
+    const deltaX = event.clientX - drag.x
+    const deltaY = event.clientY - drag.y
+    setPan(current => ({ x: current.x + deltaX, y: current.y + deltaY }))
     setDrag({ x: event.clientX, y: event.clientY })
   }
   const startNodeDrag = (event: React.PointerEvent<SVGGElement>, node: ProjectData['nodes'][number]) => {
@@ -258,6 +282,8 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
     const width = container.clientWidth
     const height = container.clientHeight
     if (!width || !height) return
+    const topInset = width <= 820 ? Math.min(folderScope ? 134 : 92, height * .38) : 0
+    const availableHeight = Math.max(80, height - topInset)
     const bounds = nodesToFit.reduce((result, node) => ({
       minX: Math.min(result.minX, node.x - 72),
       maxX: Math.max(result.maxX, node.x + 72),
@@ -266,16 +292,26 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
     }), { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity })
     const graphWidth = bounds.maxX - bounds.minX + 80
     const graphHeight = bounds.maxY - bounds.minY + 80
-    const fitZoom = Math.min(.9, (width - 32) / graphWidth, (height - 32) / graphHeight)
+    const fitZoom = Math.min(.9, (width - 32) / graphWidth, (availableHeight - 32) / graphHeight)
     const keepReadable = largeProject && fitZoom < .72
     const nextZoom = keepReadable ? .72 : Math.max(.08, fitZoom)
     const readableAnchor = nodesToFit.find(node => node.id === folderScope) || nodesToFit.find(node => node.id === 'folder:')
     const focusTarget = (focusId && nodesToFit.find(node => node.id === focusId)) || (keepReadable ? readableAnchor : undefined)
     setZoom(nextZoom)
     setPan(focusTarget
-      ? { x: width / 2 - focusTarget.x * nextZoom, y: height / 2 - focusTarget.y * nextZoom }
-      : { x: width / 2 - ((bounds.minX + bounds.maxX) / 2) * nextZoom, y: height / 2 - ((bounds.minY + bounds.maxY) / 2) * nextZoom })
+      ? { x: width / 2 - focusTarget.x * nextZoom, y: topInset + availableHeight / 2 - focusTarget.y * nextZoom }
+      : { x: width / 2 - ((bounds.minX + bounds.maxX) / 2) * nextZoom, y: topInset + availableHeight / 2 - ((bounds.minY + bounds.maxY) / 2) * nextZoom })
   }, [scopedNodes, folderScope, largeProject])
+  const { width: viewportWidth, height: viewportHeight } = viewport
+  useEffect(() => {
+    if (!viewportWidth || !viewportHeight) return
+    const previous = previousViewport.current
+    previousViewport.current = { width: viewportWidth, height: viewportHeight }
+    if (!previous.width || !previous.height) return
+    if (previous.width !== viewportWidth || previous.height !== viewportHeight) {
+      fitGraph(selected || undefined, isTracingDependencies ? dependencyTrace : scopedNodes)
+    }
+  }, [viewportWidth, viewportHeight, fitGraph, selected, isTracingDependencies, dependencyTrace, scopedNodes])
   useEffect(() => {
     if (!isTracingDependencies) return
     fitGraph(selected || undefined, dependencyTrace)
@@ -287,8 +323,9 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
     if (!target) return
     const width = root.current?.parentElement?.clientWidth || 800
     const height = root.current?.parentElement?.clientHeight || 600
-    setPan({ x: width / 2 - target.x * zoom, y: height / 2 - target.y * zoom })
-  }, [focusRequest, project.nodes, zoom])
+    const topInset = width <= 820 ? Math.min(folderScope ? 134 : 92, height * .38) : 0
+    setPan({ x: width / 2 - target.x * zoom, y: topInset + (height - topInset) / 2 - target.y * zoom })
+  }, [focusRequest, project.nodes, zoom, folderScope])
   useEffect(() => {
     const version = `${project.name}:${project.createdAt}:${folderScope || 'root'}`
     if (autoFitVersion.current === version) return
@@ -309,6 +346,7 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
     <svg ref={root} className="graph" onPointerDown={event => {
       if (event.target === event.currentTarget) {
         setDrag({ x: event.clientX, y: event.clientY })
+        event.currentTarget.setPointerCapture(event.pointerId)
       }
     }} onPointerMove={move} onPointerUp={finishPointer} onPointerCancel={cancelPointer}>
       <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom})`}>
@@ -335,19 +373,19 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
           </path>
         })}
         <defs>
-          <marker id="codeatlas-arrow-contains" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <marker id="codeatlas-arrow-contains" viewBox="0 0 10 10" refX="8" refY="5" markerWidth={5 / zoom} markerHeight={5 / zoom} markerUnits="userSpaceOnUse" orient="auto-start-reverse">
             <path d="M 0 0 L 10 5 L 0 10 z" className="arrow-contains" />
           </marker>
-          <marker id="codeatlas-arrow-dependency" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <marker id="codeatlas-arrow-dependency" viewBox="0 0 10 10" refX="8" refY="5" markerWidth={5 / zoom} markerHeight={5 / zoom} markerUnits="userSpaceOnUse" orient="auto-start-reverse">
             <path d="M 0 0 L 10 5 L 0 10 z" className="arrow-dependency" />
           </marker>
-          <marker id="codeatlas-arrow-dependency-uses" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <marker id="codeatlas-arrow-dependency-uses" viewBox="0 0 10 10" refX="8" refY="5" markerWidth={5 / zoom} markerHeight={5 / zoom} markerUnits="userSpaceOnUse" orient="auto-start-reverse">
             <path d="M 0 0 L 10 5 L 0 10 z" className="arrow-dependency-uses" />
           </marker>
-          <marker id="codeatlas-arrow-dependency-impact" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <marker id="codeatlas-arrow-dependency-impact" viewBox="0 0 10 10" refX="8" refY="5" markerWidth={5 / zoom} markerHeight={5 / zoom} markerUnits="userSpaceOnUse" orient="auto-start-reverse">
             <path d="M 0 0 L 10 5 L 0 10 z" className="arrow-dependency-impact" />
           </marker>
-          <marker id="codeatlas-arrow-dependency-inferred" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <marker id="codeatlas-arrow-dependency-inferred" viewBox="0 0 10 10" refX="8" refY="5" markerWidth={5 / zoom} markerHeight={5 / zoom} markerUnits="userSpaceOnUse" orient="auto-start-reverse">
             <path d="M 0 0 L 10 5 L 0 10 z" className="arrow-dependency-inferred" />
           </marker>
         </defs>
