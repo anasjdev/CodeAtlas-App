@@ -1,0 +1,13 @@
+{
+  "name": "CodeAtlas",
+  "short_name": "CodeAtlas",
+  "description": "Private local codebase architecture explorer.",
+  "start_url": "/CodeAtlas-App/",
+  "scope": "/CodeAtlas-App/",
+  "display": "standalone",
+  "background_color": "#0b0b0d",
+  "theme_color": "#0b0b0d",
+  "icons": [
+    { "src": "/CodeAtlas-App/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
