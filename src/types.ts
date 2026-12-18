@@ -1,7 +1,7 @@
 export type SourceFile = {
   path: string
   name: string
-  language: 'typescript' | 'javascript' | 'python' | 'css' | 'html' | 'json' | 'other'
+  language: 'typescript' | 'javascript' | 'python' | 'css' | 'html' | 'json' | 'markdown' | 'yaml' | 'shell' | 'config' | 'data' | 'other'
   content: string
   lines: number
   imports: string[]

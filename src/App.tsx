@@ -182,7 +182,7 @@ function App() {
         <button onClick={exportHtml}><Archive size={15}/>Export</button>
       </div>
     </header>
-    <input ref={fileInput} hidden type="file" multiple accept=".ts,.tsx,.js,.jsx,.mjs,.cjs,.py,.css,.scss,.sass,.html,.json" onChange={fileFallback}/>
+    <input ref={fileInput} hidden type="file" multiple onChange={fileFallback}/>
     <aside className={`navrail ${mobileNav ? 'open' : ''}`}>
       <button className={view === 'graph' ? 'active' : ''} onClick={() => navigateView('graph')}><Network size={18}/><span>Graph</span></button>
       <button className={view === 'health' ? 'active' : ''} onClick={() => navigateView('health')}><ShieldCheck size={18}/><span>Health & Security</span></button>

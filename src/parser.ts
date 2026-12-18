@@ -1,7 +1,7 @@
 import type { GraphEdge, GraphNode, ProjectData, SourceFile } from './types'
 
 const ignored = new Set(['node_modules', '.git', 'dist', 'build', 'coverage', '.vite', '.next'])
-const sourceExtensions = /\.(ts|tsx|js|jsx|mjs|cjs|py|css|scss|sass|html|json)$/i
+const sourceExtensions = /(?:\.(?:ts|tsx|js|jsx|mjs|cjs|py|css|scss|sass|less|html?|json|jsonc|vue|svelte|php|java|kt|kts|go|rs|c|h|cc|cpp|cxx|hpp|cs|rb|sh|bash|zsh|fish|yaml|yml|toml|ini|conf|config|xml|svg|md|mdx|graphql|gql|txt|env|npmrc)|(?:^|\/)(?:Dockerfile|Makefile|Jenkinsfile|Vagrantfile|\.gitignore|\.npmrc|\.env(?:\..*)?))$/i
 
 const languageFor = (path: string): SourceFile['language'] => {
   if (/\.tsx?$/.test(path)) return 'typescript'
@@ -10,6 +10,11 @@ const languageFor = (path: string): SourceFile['language'] => {
   if (/\.s[ac]?ss$|\.css$/.test(path)) return 'css'
   if (/\.html?$/.test(path)) return 'html'
   if (/\.json$/.test(path)) return 'json'
+  if (/\.mdx?$/.test(path)) return 'markdown'
+  if (/\.ya?ml$/.test(path)) return 'yaml'
+  if (/\.sh$|\.bash$|\.zsh$|\.fish$/.test(path)) return 'shell'
+  if (/\.toml$|\.ini$|\.conf$|\.config$|\.env(?:\..*)?$|\.gitignore$|\.npmrc$|Dockerfile|Makefile|Jenkinsfile|Vagrantfile/.test(path)) return 'config'
+  if (/\.xml$|\.svg$|\.graphql$|\.gql$/.test(path)) return 'data'
   return 'other'
 }
 
@@ -32,7 +37,7 @@ const resolveImport = (fromPath: string, specifier: string, paths: Set<string>) 
 
 const importsFrom = (content: string) => {
   const matches = new Set<string>()
-  const pattern = /(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+)['"]([^'"]+)['"]/g
+  const pattern = /(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+|(?:src|href)\s*=|@import\s+)['"]([^'"]+)['"]/g
   let match: RegExpExecArray | null
   while ((match = pattern.exec(content))) matches.add(match[1])
   return [...matches]
@@ -108,7 +113,7 @@ export function buildProject(name: string, files: SourceFile[]): ProjectData {
     const parts = path.split('/')
     const node: GraphNode = {
       id: path,
-      label: file.name,
+      label: path,
       path,
       group: parts.length > 1 ? parts[0] : 'root',
       language: file.language,
@@ -174,6 +179,7 @@ export function readFileList(fileList: FileList): Promise<SourceFile[]> {
     return sourceExtensions.test(file.name) && !path.split('/').some(segment => ignored.has(segment))
   }).map(async file => {
     const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name
+    if (file.size > 2_000_000) return null
     return parseFile(path, await file.text())
-  }))
+  })).then(files => files.filter((file): file is SourceFile => file !== null))
 }

@@ -45,7 +45,7 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, query }: Prop
         {visible.map(node => <g key={node.id} className={`graph-node ${selected === node.id ? 'selected' : ''}`} transform={`translate(${node.x} ${node.y})`} onClick={() => onSelect(node.id)} onDoubleClick={() => onOpen(node.id)}>
           <rect x="-72" y="-26" width="144" height="52" rx="8" />
           <circle cx="-52" cy="-8" r="4" className={`lang-${node.language}`} />
-          <text x="-40" y="-4" className="node-name">{node.label.length > 16 ? `${node.label.slice(0, 15)}…` : node.label}</text>
+          <text x="-40" y="-4" className="node-name">{node.label.length > 22 ? `…${node.label.slice(-21)}` : node.label}</text>
           <text x="-40" y="13" className="node-meta">{node.lines} lines · {node.group}</text>
           <title>{node.path} — double-click to open source</title>
         </g>)}
