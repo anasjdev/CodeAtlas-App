@@ -29,11 +29,19 @@ export type GraphNode = {
   y: number
 }
 
-export type GraphEdge = { source: string; target: string; kind: 'dependency' | 'contains' }
+export type DependencyConfidence = 'resolved' | 'inferred'
+export type GraphEdge = {
+  source: string
+  target: string
+  kind: 'dependency' | 'contains'
+  confidence?: DependencyConfidence
+}
 
 export type TodoWorkflowState = {
   status: 'open' | 'in-progress' | 'done'
   priority: 'low' | 'normal' | 'high'
+  dueDate?: string
+  note?: string
 }
 
 export type ProjectData = {

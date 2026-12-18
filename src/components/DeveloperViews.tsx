@@ -1,6 +1,6 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import { AlertTriangle, ArrowRight, BarChart3, CheckCircle2, CircleDot, FileCode2, FileSearch, FlaskConical, FolderOpen, GitBranch, HardDrive, Layers3, ListTodo, Package, Search } from 'lucide-react'
-import { analyzeDependencies, collectTodoItems, discoverTests, getReachable, isProjectManifest } from '../developerAnalysis'
+import { analyzeDependencies, collectTodoItems, discoverTests, getDependencyReachability, isProjectManifest } from '../developerAnalysis'
 import type { ProjectData, SourceFile, TodoWorkflowState } from '../types'
 
 export type DeveloperViewName = 'dependencies' | 'search' | 'todos' | 'tests' | 'overview'
@@ -19,9 +19,9 @@ const formatBytes = (bytes: number) => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-function PathButton({ path, onOpen, line }: { path: string; onOpen: DeveloperViewProps['onOpenSource']; line?: number }) {
+function PathButton({ path, onOpen, line, possible = false }: { path: string; onOpen: DeveloperViewProps['onOpenSource']; line?: number; possible?: boolean }) {
   return <button className="developer-path" type="button" onClick={() => onOpen(path, line)}>
-    <FileCode2 size={14}/><span>{path}</span>{line && <small>:{line}</small>}
+    <FileCode2 size={14}/><span>{path}</span>{line && <small>:{line}</small>}{possible && <small className="possible-match">possible</small>}
   </button>
 }
 
@@ -39,40 +39,42 @@ function DependenciesView({ project, selectedPath, onOpenSource }: Omit<Develope
   const suggestions = moduleSearch.trim()
     ? project.files.filter(file => file.path.toLowerCase().includes(moduleSearch.trim().toLowerCase())).slice(0, 8)
     : []
-  const transitiveUses = useMemo(
-    () => {
-      if (!activeFile) return []
-      const direct = analysis.uses.get(activeFile.path) || new Set<string>()
-      return getReachable(activeFile.path, analysis.uses).filter(path => !direct.has(path))
-    },
-    [activeFile, analysis.uses],
-  )
-  const impactedFiles = useMemo(
-    () => activeFile ? getReachable(activeFile.path, analysis.usedBy) : [],
-    [activeFile, analysis.usedBy],
-  )
+  const transitive = useMemo(() => activeFile
+    ? getDependencyReachability(activeFile.path, analysis.uses, analysis.inferredEdges)
+    : { paths: [], inferredOnly: new Set<string>() },
+  [activeFile, analysis.uses, analysis.inferredEdges])
+  const impacted = useMemo(() => activeFile
+    ? getDependencyReachability(activeFile.path, analysis.usedBy, analysis.inferredEdges, true)
+    : { paths: [], inferredOnly: new Set<string>() },
+  [activeFile, analysis.usedBy, analysis.inferredEdges])
+  const directUses = activeFile ? [...(analysis.uses.get(activeFile.path) || [])].sort() : []
+  const directUseSet = new Set(directUses)
+  const indirectUses = transitive.paths.filter(path => !directUseSet.has(path))
+  const directDependents = activeFile ? [...(analysis.usedBy.get(activeFile.path) || [])].sort() : []
+  const inferredDirectUses = new Set(directUses.filter(path => analysis.inferredEdges.has(`${activeFile?.path}\0${path}`)))
+  const inferredDirectDependents = new Set(directDependents.filter(path => analysis.inferredEdges.has(`${path}\0${activeFile?.path}`)))
 
-  const renderRelations = (paths: string[], empty: string) => paths.length
-    ? <div className="developer-path-list">{paths.map(path => <PathButton key={path} path={path} onOpen={onOpenSource}/>)}</div>
+  const renderRelations = (paths: string[], empty: string, inferredOnly = new Set<string>()) => paths.length
+    ? <div className="developer-path-list">{paths.map(path => <PathButton key={path} path={path} onOpen={onOpenSource} possible={inferredOnly.has(path)}/>)}</div>
     : <EmptyState>{empty}</EmptyState>
 
   return <div className="developer-view dependencies-view">
     <div className="developer-heading"><div className="developer-heading-icon"><GitBranch size={19}/></div><div><h2>Dependencies &amp; Impact</h2><p>Trace local import relationships and estimate which modules are affected by a change.</p></div></div>
-    <div className="developer-callout"><AlertTriangle size={15}/><span>Relationships are inferred from static local imports. Dynamic imports and package-manager dependencies may not appear here.</span></div>
+    <div className="developer-callout"><AlertTriangle size={15}/><span>Static imports, literal dynamic imports, CommonJS, Python imports, and configured TypeScript aliases are scanned. A “possible” label means the local file match is inferred, not certain; external packages and computed imports may be missing.</span></div>
     <label className="developer-field"><span>Analyze a module</span><input value={moduleSearch || activeFile?.path || ''} onChange={event => setModuleSearch(event.target.value)} placeholder="Search a project file…"/></label>
     {suggestions.length > 0 && <div className="module-suggestions">{suggestions.map(file => <button type="button" key={file.path} onClick={() => { setChosenPath(file.path); setModuleSearch('') }}><FileCode2 size={13}/>{file.path}</button>)}</div>}
     {activeFile ? <>
       <div className="dependency-active"><span>SELECTED MODULE</span><code>{activeFile.path}</code></div>
       <div className="developer-metric-grid">
-        <div><strong>{analysis.uses.get(activeFile.path)?.size || 0}</strong><span>direct dependencies</span></div>
-        <div><strong>{transitiveUses.length}</strong><span>transitive dependencies</span></div>
-        <div><strong>{impactedFiles.length}</strong><span>potentially affected</span></div>
+        <div><strong>{directUses.length}</strong><span>direct dependencies</span></div>
+        <div><strong>{indirectUses.length}</strong><span>indirect dependencies</span></div>
+        <div><strong>{impacted.paths.length}</strong><span>potentially affected</span></div>
       </div>
       <div className="dependency-columns">
-        <section><h3><ArrowRight size={14}/>Direct dependencies</h3>{renderRelations([...(analysis.uses.get(activeFile.path) || [])].sort(), 'No local imports discovered.')}</section>
-        <section><h3><Layers3 size={14}/>Indirect dependencies</h3>{renderRelations(transitiveUses, 'No indirect imports discovered.')}</section>
-        <section><h3><ArrowRight className="reverse-arrow" size={14}/>Direct dependents</h3>{renderRelations([...(analysis.usedBy.get(activeFile.path) || [])].sort(), 'No direct dependents discovered.')}</section>
-        <section><h3><Layers3 size={14}/>Change impact</h3>{renderRelations(impactedFiles, 'No other modules currently depend on this file.')}</section>
+        <section><h3><ArrowRight size={14}/>Direct dependencies</h3>{renderRelations(directUses, 'No local imports discovered.', inferredDirectUses)}</section>
+        <section><h3><Layers3 size={14}/>Indirect dependencies</h3>{renderRelations(indirectUses, 'No indirect imports discovered.', transitive.inferredOnly)}</section>
+        <section><h3><ArrowRight className="reverse-arrow" size={14}/>Direct dependents</h3>{renderRelations(directDependents, 'No direct dependents discovered.', inferredDirectDependents)}</section>
+        <section><h3><Layers3 size={14}/>Change impact</h3>{renderRelations(impacted.paths, 'No other modules currently depend on this file.', impacted.inferredOnly)}</section>
       </div>
     </> : <EmptyState>No files are available for dependency analysis.</EmptyState>}
     <section className="cycle-section"><div className="developer-section-heading"><h3>Import cycles</h3><span>{analysis.cycles.length} detected</span></div>
@@ -133,6 +135,7 @@ function TodosView({ project, onOpenSource, onUpdateTodo }: Omit<DeveloperViewPr
   const items = useMemo(() => collectTodoItems(project.files), [project.files])
   const [statusFilter, setStatusFilter] = useState('all')
   const [markerFilter, setMarkerFilter] = useState('all')
+  const [unfinishedOnly, setUnfinishedOnly] = useState(false)
   const statusOf = (id: string) => project.todoWorkflow?.[id]?.status || 'open'
   const counts = {
     open: items.filter(item => statusOf(item.id) === 'open').length,
@@ -140,7 +143,8 @@ function TodosView({ project, onOpenSource, onUpdateTodo }: Omit<DeveloperViewPr
     done: items.filter(item => statusOf(item.id) === 'done').length,
   }
   const visible = items.filter(item => (statusFilter === 'all' || statusOf(item.id) === statusFilter)
-    && (markerFilter === 'all' || item.marker === markerFilter))
+    && (markerFilter === 'all' || item.marker === markerFilter)
+    && (!unfinishedOnly || statusOf(item.id) !== 'done'))
 
   return <div className="developer-view todos-view">
     <div className="developer-heading"><div className="developer-heading-icon"><ListTodo size={19}/></div><div><h2>TODOs &amp; Work</h2><p>Turn inline TODO, FIXME, and XXX markers into a lightweight local work queue.</p></div></div>
@@ -150,14 +154,26 @@ function TodosView({ project, onOpenSource, onUpdateTodo }: Omit<DeveloperViewPr
     <div className="todo-filters">
       <label className="developer-field"><span>Status</span><select value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="open">Open</option><option value="in-progress">In progress</option><option value="done">Done</option></select></label>
       <label className="developer-field"><span>Marker</span><select value={markerFilter} onChange={event => setMarkerFilter(event.target.value)}><option value="all">All markers</option><option value="TODO">TODO</option><option value="FIXME">FIXME</option><option value="XXX">XXX</option></select></label>
+      <label className="todo-unfinished-filter"><input type="checkbox" checked={unfinishedOnly} onChange={event => setUnfinishedOnly(event.target.checked)}/>Show unfinished only</label>
     </div>
     {visible.length ? <div className="todo-list">{visible.map(item => {
-      const state = project.todoWorkflow?.[item.id] || { status: 'open', priority: 'normal' } satisfies TodoWorkflowState
+      const state = project.todoWorkflow?.[item.id] || { status: 'open', priority: 'normal', dueDate: '', note: '' } satisfies TodoWorkflowState
+      const extraSummary = [
+        state.dueDate ? `Due ${state.dueDate}` : '',
+        state.note ? 'Note saved' : '',
+      ].filter(Boolean).join(' · ') || 'Add due date or note'
       return <article className={`todo-item todo-${state.status}`} key={item.id}>
         <button type="button" className="todo-source" onClick={() => onOpenSource(item.path, item.line)}>
           {state.status === 'done' ? <CheckCircle2 size={16}/> : <CircleDot size={16}/>}
           <span className="todo-item-copy"><span><b className={`todo-marker marker-${item.marker.toLowerCase()}`}>{item.marker}</b><code>{item.path}:{item.line}</code></span><span className="todo-source-text">{item.text}</span></span>
         </button>
+        <details className="todo-extra-fields">
+          <summary>{extraSummary}</summary>
+          <div>
+            <label>Due date<input type="date" value={state.dueDate || ''} onChange={event => onUpdateTodo(item.id, { ...state, dueDate: event.target.value })}/></label>
+            <label>Personal note<textarea rows={2} value={state.note || ''} onChange={event => onUpdateTodo(item.id, { ...state, note: event.target.value })} placeholder="Add context for this task…"/></label>
+          </div>
+        </details>
         <div className="todo-item-controls">
           <label><span className="sr-only">Status</span><select aria-label={`Status for ${item.path} line ${item.line}`} value={state.status} onChange={event => onUpdateTodo(item.id, { ...state, status: event.target.value as TodoWorkflowState['status'] })}><option value="open">Open</option><option value="in-progress">In progress</option><option value="done">Done</option></select></label>
           <label><span className="sr-only">Priority</span><select aria-label={`Priority for ${item.path} line ${item.line}`} value={state.priority} onChange={event => onUpdateTodo(item.id, { ...state, priority: event.target.value as TodoWorkflowState['priority'] })}><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option></select></label>
@@ -175,10 +191,26 @@ function TestsView({ project, onOpenSource }: Omit<DeveloperViewProps, 'view' | 
   const pairedTests = discovery.filter(item => item.source)
   const unmatchedTests = discovery.filter(item => !item.source && !item.ambiguous.length)
   const ambiguousTests = discovery.filter(item => item.ambiguous.length)
+  const testsBySource = useMemo(() => {
+    const matches = new Map<string, { test: SourceFile; confidence: 'likely' | 'possible' | 'ambiguous' }[]>()
+    discovery.forEach(item => {
+      const pairedPaths = item.source
+        ? [{ path: item.source.path, confidence: item.confidence || 'possible' as const }]
+        : item.ambiguous.map(file => ({ path: file.path, confidence: 'ambiguous' as const }))
+      pairedPaths.forEach(pair => {
+        const sourceMatches = matches.get(pair.path) || []
+        sourceMatches.push({ test: item.test, confidence: pair.confidence })
+        matches.set(pair.path, sourceMatches)
+      })
+    })
+    return matches
+  }, [discovery])
   const [filter, setFilter] = useState('')
   const normalizedFilter = filter.trim().toLowerCase()
   const visibleTests = discovery.filter(item => `${item.test.path} ${item.source?.path || ''}`.toLowerCase().includes(normalizedFilter)).slice(0, 200)
   const visibleUnpaired = unpairedSources.filter(file => file.path.toLowerCase().includes(normalizedFilter)).slice(0, 200)
+  const visibleSourcePairs = sourceFiles.filter(file => file.path.toLowerCase().includes(normalizedFilter)
+    || (testsBySource.get(file.path) || []).some(match => match.test.path.toLowerCase().includes(normalizedFilter))).slice(0, 200)
 
   return <div className="developer-view tests-view">
     <div className="developer-heading"><div className="developer-heading-icon"><FlaskConical size={19}/></div><div><h2>Test Explorer</h2><p>Browse test-named files and likely source pairings in this project.</p></div></div>
@@ -189,9 +221,17 @@ function TestsView({ project, onOpenSource }: Omit<DeveloperViewProps, 'view' | 
     <label className="developer-field test-filter"><span>Filter paths</span><input value={filter} onChange={event => setFilter(event.target.value)} placeholder="Search tests and source files…"/></label>
     <div className="developer-section-heading"><h3>Discovered test files</h3><span>{discovery.length} found{discovery.length > visibleTests.length ? ' · first 200 shown' : ''}</span></div>
     {visibleTests.length ? <div className="test-list">{visibleTests.map(item => <article key={item.test.path}>
-      <div><span className="test-status"><FlaskConical size={14}/>{item.source ? 'Likely source match' : item.ambiguous.length ? 'Ambiguous match' : 'No source match'}</span><PathButton path={item.test.path} onOpen={onOpenSource}/></div>
+      <div><span className="test-status"><FlaskConical size={14}/>{item.source ? item.confidence === 'likely' ? 'Likely source match' : 'Possible source match' : item.ambiguous.length ? 'Ambiguous match' : 'No source match'}</span><PathButton path={item.test.path} onOpen={onOpenSource}/></div>
       <div className="test-pairing">{item.source ? <><span>Possible source file</span><PathButton path={item.source.path} onOpen={onOpenSource}/></> : item.ambiguous.length ? <><span>Possible files</span>{item.ambiguous.slice(0, 5).map(file => <PathButton key={file.path} path={file.path} onOpen={onOpenSource}/>)}</> : <span>No likely paired source file found from naming alone.</span>}</div>
     </article>)}</div> : <EmptyState>No test-named files were discovered.</EmptyState>}
+    <div className="developer-section-heading source-test-heading"><h3>Test files that may cover each source</h3><span>{sourceFiles.length} source files{sourceFiles.length > visibleSourcePairs.length ? ' · first 200 shown' : ''}</span></div>
+    {visibleSourcePairs.length ? <div className="source-test-matches">{visibleSourcePairs.map(file => {
+      const matches = testsBySource.get(file.path) || []
+      return <article key={file.path}>
+        <PathButton path={file.path} onOpen={onOpenSource}/>
+        <div>{matches.length ? matches.map(match => <div className="source-test-match" key={match.test.path}><span className={`test-match-confidence ${match.confidence}`}>{match.confidence}</span><PathButton path={match.test.path} onOpen={onOpenSource}/></div>) : <span className="no-test-match">No test filename match found.</span>}</div>
+      </article>
+    })}</div> : <EmptyState>No source files match this filter.</EmptyState>}
     <div className="developer-section-heading unpaired-heading"><h3>Source files without a discovered test match</h3><span>{unpairedSources.length} files{unpairedSources.length > visibleUnpaired.length ? ' · first 200 shown' : ''}</span></div>
     {visibleUnpaired.length ? <div className="developer-path-list unpaired-list">{visibleUnpaired.map(file => <PathButton key={file.path} path={file.path} onOpen={onOpenSource}/>)}</div> : <EmptyState>All supported source files have a likely test filename match, or none are available.</EmptyState>}
     {unmatchedTests.length > 0 && <p className="developer-footnote">{unmatchedTests.length} discovered test file{unmatchedTests.length === 1 ? '' : 's'} have no likely source pairing. Pairings are suggestions based on paths and names.</p>}

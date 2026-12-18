@@ -12,12 +12,19 @@ export type TestDiscovery = {
   test: SourceFile
   source?: SourceFile
   ambiguous: SourceFile[]
+  confidence?: 'likely' | 'possible'
 }
 
 export type DependencyAnalysis = {
   uses: Map<string, Set<string>>
   usedBy: Map<string, Set<string>>
+  inferredEdges: Set<string>
   cycles: string[][]
+}
+
+export type DependencyReachability = {
+  paths: string[]
+  inferredOnly: Set<string>
 }
 
 export function collectTodoItems(files: SourceFile[]): TodoItem[] {
@@ -87,26 +94,46 @@ function findCycles(uses: Map<string, Set<string>>, usedBy: Map<string, Set<stri
 export function analyzeDependencies(files: SourceFile[], edges: GraphEdge[]): DependencyAnalysis {
   const uses = new Map(files.map(file => [file.path, new Set<string>()]))
   const usedBy = new Map(files.map(file => [file.path, new Set<string>()]))
+  const inferredEdges = new Set<string>()
   edges.filter(edge => edge.kind === 'dependency').forEach(edge => {
     if (!uses.has(edge.source) || !usedBy.has(edge.target)) return
     uses.get(edge.source)!.add(edge.target)
     usedBy.get(edge.target)!.add(edge.source)
+    if (edge.confidence === 'inferred') inferredEdges.add(`${edge.source}\0${edge.target}`)
   })
-  return { uses, usedBy, cycles: findCycles(uses, usedBy) }
+  return { uses, usedBy, inferredEdges, cycles: findCycles(uses, usedBy) }
+}
+
+export function getDependencyReachability(
+  start: string,
+  links: Map<string, Set<string>>,
+  inferredEdges: Set<string>,
+  reverse = false,
+): DependencyReachability {
+  const states = new Map<string, Set<boolean>>([[start, new Set([false])]])
+  const queue = [{ path: start, inferred: false }]
+  for (let index = 0; index < queue.length; index += 1) {
+    const current = queue[index]
+    ;(links.get(current.path) || []).forEach(next => {
+      const edgeKey = reverse ? `${next}\0${current.path}` : `${current.path}\0${next}`
+      const inferred = current.inferred || inferredEdges.has(edgeKey)
+      const nextStates = states.get(next) || new Set<boolean>()
+      if (nextStates.has(inferred)) return
+      nextStates.add(inferred)
+      states.set(next, nextStates)
+      queue.push({ path: next, inferred })
+    })
+  }
+  const paths = [...states.keys()].filter(path => path !== start).sort((a, b) => a.localeCompare(b))
+  const inferredOnly = new Set(paths.filter(path => {
+    const pathStates = states.get(path)
+    return pathStates?.has(true) && !pathStates.has(false)
+  }))
+  return { paths, inferredOnly }
 }
 
 export function getReachable(start: string, links: Map<string, Set<string>>): string[] {
-  const visited = new Set([start])
-  const queue = [start]
-  for (let index = 0; index < queue.length; index += 1) {
-    ;(links.get(queue[index]) || []).forEach(next => {
-      if (!visited.has(next)) {
-        visited.add(next)
-        queue.push(next)
-      }
-    })
-  }
-  return queue.slice(1).sort((a, b) => a.localeCompare(b))
+  return getDependencyReachability(start, links, new Set()).paths
 }
 
 function removeTestMarkers(path: string): string {
@@ -136,14 +163,14 @@ export function discoverTests(files: SourceFile[]): TestDiscovery[] {
   return files.filter(file => file.test).map(test => {
     const candidatePath = removeTestMarkers(test.path).toLowerCase()
     const exact = byPath.get(candidatePath)
-    if (exact) return { test, source: exact, ambiguous: [] }
+    if (exact) return { test, source: exact, ambiguous: [], confidence: 'likely' }
 
     const candidateName = basenameWithoutExtension(candidatePath)
     const candidates = sources.filter(source => basenameWithoutExtension(source.path) === candidateName)
     if (!candidates.length) return { test, ambiguous: [] }
     const bestDepth = Math.max(...candidates.map(source => commonDirectoryDepth(candidatePath, source.path)))
     const bestCandidates = candidates.filter(source => commonDirectoryDepth(candidatePath, source.path) === bestDepth)
-    if (bestCandidates.length === 1) return { test, source: bestCandidates[0], ambiguous: [] }
+    if (bestCandidates.length === 1) return { test, source: bestCandidates[0], ambiguous: [], confidence: 'possible' }
     return { test, ambiguous: bestCandidates }
   })
 }

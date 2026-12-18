@@ -28,16 +28,212 @@ const normalize = (path: string) => {
   return segments.join('/')
 }
 const parent = (path: string) => path.split('/').slice(0, -1).join('/')
-const resolveImport = (fromPath: string, specifier: string, paths: Set<string>) => {
-  if (!specifier.startsWith('.')) return undefined
-  const base = normalize(`${parent(fromPath)}/${specifier}`)
-  const candidates = [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, `${base}.jsx`, `${base}/index.ts`, `${base}/index.tsx`, `${base}/index.js`, `${base}/index.jsx`]
+type ImportAlias = { pattern: string; target: string; base: string }
+type ImportResolution = { path: string; confidence: 'resolved' | 'inferred' }
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+function stripJsonComments(source: string): string {
+  let output = ''
+  let inString = false
+  let escaped = false
+  let lineComment = false
+  let blockComment = false
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index]
+    const next = source[index + 1]
+    if (lineComment) {
+      if (character === '\n') {
+        lineComment = false
+        output += character
+      } else output += ' '
+      continue
+    }
+    if (blockComment) {
+      if (character === '*' && next === '/') {
+        output += '  '
+        index += 1
+        blockComment = false
+      } else output += character === '\n' ? '\n' : ' '
+      continue
+    }
+    if (inString) {
+      output += character
+      if (escaped) escaped = false
+      else if (character === '\\') escaped = true
+      else if (character === '"') inString = false
+      continue
+    }
+    if (character === '"') {
+      inString = true
+      output += character
+    } else if (character === '/' && next === '/') {
+      lineComment = true
+      output += '  '
+      index += 1
+    } else if (character === '/' && next === '*') {
+      blockComment = true
+      output += '  '
+      index += 1
+    } else output += character
+  }
+  return output
+}
+
+function removeJsonTrailingCommas(source: string): string {
+  let output = ''
+  let inString = false
+  let escaped = false
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index]
+    if (inString) {
+      output += character
+      if (escaped) escaped = false
+      else if (character === '\\') escaped = true
+      else if (character === '"') inString = false
+      continue
+    }
+    if (character === '"') {
+      inString = true
+      output += character
+      continue
+    }
+    if (character === ',') {
+      let next = index + 1
+      while (/\s/.test(source[next] || '')) next += 1
+      if (source[next] === '}' || source[next] === ']') continue
+    }
+    output += character
+  }
+  return output
+}
+
+function parseJsonConfig(content: string): Record<string, unknown> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(removeJsonTrailingCommas(stripJsonComments(content)))
+    return isRecord(parsed) ? parsed : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function targetStrings(value: unknown): string[] {
+  if (typeof value === 'string') return [value]
+  if (Array.isArray(value)) return value.flatMap(targetStrings)
+  if (isRecord(value)) return Object.values(value).flatMap(targetStrings)
+  return []
+}
+
+function importAliasesFrom(files: SourceFile[]): ImportAlias[] {
+  const aliases: ImportAlias[] = []
+  files.filter(file => file.readable && /^(?:tsconfig|jsconfig)(?:\.[\w.-]+)?\.jsonc?$/i.test(file.name))
+    .forEach(file => {
+      const config = parseJsonConfig(file.content)
+      const compilerOptions = config?.compilerOptions
+      if (!isRecord(compilerOptions) || !isRecord(compilerOptions.paths)) return
+      const configDirectory = parent(file.path)
+      const baseUrl = typeof compilerOptions.baseUrl === 'string'
+        ? normalize(`${configDirectory}/${compilerOptions.baseUrl}`)
+        : normalize(`${configDirectory}/.`)
+      Object.entries(compilerOptions.paths).forEach(([pattern, targets]) => {
+        targetStrings(targets).forEach(target => aliases.push({ pattern, target, base: baseUrl }))
+      })
+    })
+
+  files.filter(file => file.readable && file.name.toLowerCase() === 'package.json')
+    .forEach(file => {
+      const imports = parseJsonConfig(file.content)?.imports
+      if (!isRecord(imports)) return
+      Object.entries(imports).forEach(([pattern, targets]) => {
+        targetStrings(targets).filter(target => target.startsWith('./')).forEach(target => {
+          aliases.push({ pattern, target, base: parent(file.path) })
+        })
+      })
+    })
+  return aliases.sort((left, right) => right.pattern.length - left.pattern.length)
+}
+
+function resolveFilePath(base: string, paths: Set<string>): string | undefined {
+  const normalized = normalize(base)
+  const extensions = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.py', '.vue', '.svelte', '.css', '.scss', '.html', '.json']
+  const candidates = [
+    normalized,
+    ...extensions.map(extension => `${normalized}${extension}`),
+    ...['index.ts', 'index.tsx', 'index.js', 'index.jsx', 'index.mjs', 'index.cjs', '__init__.py'].map(name => `${normalized}/${name}`),
+  ]
   return candidates.find(candidate => paths.has(candidate))
 }
 
-const importsFrom = (content: string) => {
+function resolvePythonImport(fromPath: string, specifier: string, paths: Set<string>): ImportResolution | undefined {
+  const moduleName = specifier.slice(3)
+  const relativeDots = moduleName.match(/^\.+/)?.[0].length || 0
+  const moduleParts = moduleName.slice(relativeDots).split('.').filter(Boolean)
+  const directoryParts = parent(fromPath).split('/').filter(Boolean)
+  const baseParts = relativeDots
+    ? directoryParts.slice(0, Math.max(0, directoryParts.length - relativeDots + 1))
+    : []
+  const base = [...baseParts, ...moduleParts].join('/')
+  const localMatch = resolveFilePath(base, paths)
+  if (localMatch) return { path: localMatch, confidence: 'inferred' }
+  if (relativeDots) return undefined
+
+  const suffixes = [`/${base}.py`, `/${base}/__init__.py`]
+  const suffixMatches = [...paths].filter(path => suffixes.some(suffix => path.endsWith(suffix)))
+  return suffixMatches.length === 1 ? { path: suffixMatches[0], confidence: 'inferred' } : undefined
+}
+
+function resolveImport(fromPath: string, specifier: string, paths: Set<string>, aliases: ImportAlias[]): ImportResolution | undefined {
+  if (specifier.startsWith('py:')) return resolvePythonImport(fromPath, specifier, paths)
+  if (/^(?:[a-z]+:|\/\/)/i.test(specifier)) return undefined
+  if (specifier.startsWith('.')) {
+    const path = resolveFilePath(`${parent(fromPath)}/${specifier}`, paths)
+    return path ? { path, confidence: 'resolved' } : undefined
+  }
+
+  for (const alias of aliases) {
+    const wildcard = alias.pattern.indexOf('*')
+    let captured = ''
+    if (wildcard < 0) {
+      if (specifier !== alias.pattern) continue
+    } else {
+      const prefix = alias.pattern.slice(0, wildcard)
+      const suffix = alias.pattern.slice(wildcard + 1)
+      if (!specifier.startsWith(prefix) || !specifier.endsWith(suffix)) continue
+      captured = specifier.slice(prefix.length, specifier.length - suffix.length)
+    }
+    const base = normalize(`${alias.base}/${alias.target.replace(/\*/g, captured)}`)
+    const path = resolveFilePath(base, paths)
+    if (path) return { path, confidence: 'inferred' }
+  }
+
+  const path = resolveFilePath(specifier, paths)
+  return path ? { path, confidence: 'inferred' } : undefined
+}
+
+const importsFrom = (content: string, path: string) => {
   const matches = new Set<string>()
-  const pattern = /(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+|(?:src|href)\s*=|@import\s+)['"]([^'"]+)['"]/g
+  if (/\.py$/i.test(path)) {
+    const fromPattern = /^\s*from\s+([.]*[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*|[.]+)\s+import\s+([^#\r\n]+)/gm
+    let fromMatch: RegExpExecArray | null
+    while ((fromMatch = fromPattern.exec(content))) {
+      const moduleName = fromMatch[1]
+      if (/^\.+$/.test(moduleName)) {
+        fromMatch[2].split(',').map(name => name.trim().split(/\s+as\s+/i)[0]).filter(name => name && name !== '*')
+          .forEach(name => matches.add(`py:${moduleName}${name}`))
+        if (fromMatch[2].trim() === '*') matches.add(`py:${moduleName}`)
+      } else matches.add(`py:${moduleName}`)
+    }
+    const importPattern = /^\s*import\s+([^#\r\n]+)/gm
+    let importMatch: RegExpExecArray | null
+    while ((importMatch = importPattern.exec(content))) {
+      importMatch[1].split(',').map(name => name.trim().split(/\s+as\s+/i)[0])
+        .filter(name => /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/.test(name))
+        .forEach(name => matches.add(`py:${name}`))
+    }
+    return [...matches]
+  }
+
+  const pattern = /(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+|(?:src|href)\s*=|@import\s+(?:url\(\s*)?)['"]([^'"]+)['"]/g
   let match: RegExpExecArray | null
   while ((match = pattern.exec(content))) matches.add(match[1])
   return [...matches]
@@ -383,6 +579,7 @@ const layoutNodes = (nodes: GraphNode[], edges: GraphEdge[]) => {
 
 export function buildProject(name: string, files: SourceFile[], folders: string[] = []): ProjectData {
   const paths = new Set(files.map(file => normalize(file.path)))
+  const aliases = importAliasesFrom(files)
   const nodes: GraphNode[] = []
   const folderPaths = new Set(folders.map(normalize).filter(Boolean))
   files.forEach(file => {
@@ -452,17 +649,19 @@ export function buildProject(name: string, files: SourceFile[], folders: string[
   files.forEach(file => {
     const source = normalize(file.path)
     file.imports.forEach(specifier => {
-      const target = resolveImport(source, specifier, paths)
-      if (target && target !== source) edges.push({ source, target, kind: 'dependency' })
+      const resolution = resolveImport(source, specifier, paths, aliases)
+      if (resolution && resolution.path !== source) {
+        edges.push({ source, target: resolution.path, kind: 'dependency', confidence: resolution.confidence })
+      }
     })
   })
-  const seenEdges = new Set<string>()
-  const dedupedEdges = edges.filter(edge => {
+  const uniqueEdges = new Map<string, GraphEdge>()
+  edges.forEach(edge => {
     const key = `${edge.kind}\0${edge.source}\0${edge.target}`
-    if (seenEdges.has(key)) return false
-    seenEdges.add(key)
-    return true
+    const existing = uniqueEdges.get(key)
+    if (!existing || (existing.confidence === 'inferred' && edge.confidence === 'resolved')) uniqueEdges.set(key, edge)
   })
+  const dedupedEdges = [...uniqueEdges.values()]
   return { name, layoutVersion: 2, files, folders: [...folderPaths], nodes: layoutNodes(nodes, dedupedEdges), edges: dedupedEdges, notes: {}, createdAt: Date.now() }
 }
 
@@ -478,7 +677,7 @@ export function parseFile(path: string, content: string, size = new Blob([conten
     size,
     readable,
     lines: readable ? content.split(/\r?\n/).length : 0,
-    imports: readable && sourceExtensions.test(name) ? importsFrom(content) : [],
+    imports: readable && sourceExtensions.test(name) ? importsFrom(content, cleanPath) : [],
     todos: (content.match(/\b(?:TODO|FIXME|XXX)\b/gi) || []).length,
     test: /(?:^|\/)(?:__tests__|tests?)(?:\/|$)|(?:\.test|\.spec)\.[^.]+$/i.test(cleanPath),
     security: [...new Set(securityMatches.map(match => match.name))],

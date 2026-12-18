@@ -31,13 +31,15 @@ For large projects, the graph keeps its initial overview at a readable zoom arou
 
 The left navigation includes five local analysis views:
 
-- **Dependencies & Impact** explores direct and transitive local imports, reverse dependents, likely change impact, and circular import groups. These relationships come from static import parsing; dynamic imports and external package dependencies may be missed.
+- **Dependencies & Impact** explores direct and indirect local imports, reverse dependents, likely change impact, and circular import groups. It recognizes common JavaScript/TypeScript imports, literal dynamic imports, CommonJS, configured `tsconfig.json`/`jsconfig.json` path aliases, package import maps, and Python imports. Certain local matches are distinguished from possible matches inferred from aliases or module names.
 - **Code Search** searches readable file contents with path, language, case, and whole-word filters, then opens the selected source line.
-- **TODOs & Work** lists `TODO`, `FIXME`, and `XXX` markers. Status and priority are stored with the project in browser storage and survive reloads.
-- **Test Explorer** groups test-named files with likely source files based on paths and filenames. This is heuristic discovery only; CodeAtlas does not execute tests or report their results.
+- **TODOs & Work** lists `TODO`, `FIXME`, and `XXX` markers with editable notes, due dates, status, and priority. The unfinished-only filter and metadata are stored with the project in browser storage and survive reloads.
+- **Test Explorer** groups test-named files with likely source files based on paths and filenames, and shows test files that may match each source file. This is heuristic discovery only; CodeAtlas does not execute tests or report their results.
 - **Project Overview** summarizes scanned files, languages, local imports, work markers, likely entry points, project manifests, and file/folder size hotspots.
 
 All five views analyze the currently opened project in the browser. Search results and file references open the local source preview; no project data is uploaded.
+
+The left navigation shows tool names by default. Use its pin button to keep the labels visible or unpin them for an icon-only rail. In the graph, selecting a file highlights modules it uses in blue and files that may be affected by changing or removing it in red. Purple shows folder containment; gray shows other local imports; dotted lines indicate a possible, inferred match. The line-color legend stays visible at the top of the graph.
 
 The public app includes a crawlable CodeAtlas guide, focused search keywords, canonical and social metadata, SoftwareApplication structured data, a sitemap, and a robots policy. The interactive project workspace remains separate from the below-the-fold guide.
 

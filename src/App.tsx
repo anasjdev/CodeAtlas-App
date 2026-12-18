@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Archive, BarChart3, Bug, CircleHelp, Code2, Download, ExternalLink, FileJson, FileSearch, FlaskConical, FolderOpen, GitBranch, ListTodo, LockKeyhole, Menu, Network, Search, ShieldCheck, StickyNote, Trash2, Wrench, X } from 'lucide-react'
+import { AlertTriangle, Archive, BarChart3, Bug, CircleHelp, Code2, Download, ExternalLink, FileJson, FileSearch, FlaskConical, FolderOpen, GitBranch, ListTodo, LockKeyhole, Menu, Network, Pin, PinOff, Search, ShieldCheck, StickyNote, Trash2, Wrench, X } from 'lucide-react'
 import { GraphCanvas } from './components/GraphCanvas'
 import { Inspector } from './components/Inspector'
 import { CodeViewer } from './components/CodeViewer'
@@ -10,6 +10,7 @@ import { loadProject, saveProject } from './indexedDbStorage'
 import type { HealthIssue, ProjectData, SourceFile, TodoWorkflowState } from './types'
 
 const ONBOARDING_SEEN_KEY = 'codeatlas:basics-onboarding-seen'
+const NAV_LABELS_PINNED_KEY = 'codeatlas:nav-labels-pinned'
 type WorkspaceView = 'graph' | 'health' | 'notes' | DeveloperViewName
 const isDeveloperView = (view: WorkspaceView): view is DeveloperViewName => (
   view === 'dependencies' || view === 'search' || view === 'todos' || view === 'tests' || view === 'overview'
@@ -44,6 +45,7 @@ function App() {
   const [openFile, setOpenFile] = useState<string | null>(null)
   const [openLine, setOpenLine] = useState<number | null>(null)
   const [mobileNav, setMobileNav] = useState(false)
+  const [navLabelsPinned, setNavLabelsPinned] = useState(() => localStorage.getItem(NAV_LABELS_PINNED_KEY) !== 'false')
   const [focusRequest, setFocusRequest] = useState<{ id: string; revision: number } | null>(null)
   const [folderScope, setFolderScope] = useState<string | null>(null)
   const focusRevision = useRef(0)
@@ -285,6 +287,12 @@ function App() {
     setMobileNav(false)
   }
 
+  const toggleNavLabels = () => {
+    const next = !navLabelsPinned
+    localStorage.setItem(NAV_LABELS_PINNED_KEY, String(next))
+    setNavLabelsPinned(next)
+  }
+
   const openDeveloperSource = (path: string, line?: number) => {
     const scopedPath = project?.nodes.find(node => node.id === folderScope)?.path
     if (scopedPath && !path.startsWith(`${scopedPath}/`)) setFolderScope(null)
@@ -311,7 +319,7 @@ function App() {
     if (project) localStorage.setItem(ONBOARDING_SEEN_KEY, 'true')
   }
 
-  return <div className="codeatlas">
+  return <div className={`codeatlas ${navLabelsPinned ? 'nav-labels-pinned' : ''}`}>
     <header className="topbar">
       <button className="mobile-menu" onClick={() => setMobileNav(!mobileNav)}><Menu size={18}/></button>
       <div className="wordmark"><span><Network size={18}/></span><strong>CodeAtlas</strong><small>LOCAL ARCHITECTURE</small></div>
@@ -324,7 +332,7 @@ function App() {
       </div>
     </header>
     <input ref={fileInput} hidden type="file" multiple onChange={fileFallback}/>
-    <aside className={`navrail ${mobileNav ? 'open' : ''}`}>
+    <aside className={`navrail ${navLabelsPinned ? 'pinned' : ''} ${mobileNav ? 'open' : ''}`}>
       <button title="Graph" aria-label="Graph" className={view === 'graph' ? 'active' : ''} onClick={() => navigateView('graph')}><Network size={18}/><span>Graph</span></button>
       <button title="Dependencies & Impact" aria-label="Dependencies & Impact" className={view === 'dependencies' ? 'active' : ''} onClick={() => navigateView('dependencies')}><GitBranch size={18}/><span>Dependencies &amp; Impact</span></button>
       <button title="Code Search" aria-label="Code Search" className={view === 'search' ? 'active' : ''} onClick={() => navigateView('search')}><FileSearch size={18}/><span>Code Search</span></button>
@@ -333,8 +341,9 @@ function App() {
       <button title="Project Overview" aria-label="Project Overview" className={view === 'overview' ? 'active' : ''} onClick={() => navigateView('overview')}><BarChart3 size={18}/><span>Project Overview</span></button>
       <button title="Health & Security" aria-label="Health & Security" className={view === 'health' ? 'active' : ''} onClick={() => navigateView('health')}><ShieldCheck size={18}/><span>Health &amp; Security</span></button>
       <button title="Notes" aria-label="Notes" className={view === 'notes' ? 'active' : ''} onClick={() => navigateView('notes')}><StickyNote size={18}/><span>Notes</span></button>
-      <div/>
-      <button onClick={openDirectory}><FolderOpen size={18}/><span>Import</span></button>
+      <div className="navrail-spacer" aria-hidden="true"/>
+      <button type="button" className="nav-pin-toggle" aria-pressed={navLabelsPinned} title={navLabelsPinned ? 'Unpin navigation names' : 'Pin navigation names'} aria-label={navLabelsPinned ? 'Unpin navigation names' : 'Pin navigation names'} onClick={toggleNavLabels}>{navLabelsPinned ? <Pin size={18}/> : <PinOff size={18}/>}<span>{navLabelsPinned ? 'Unpin names' : 'Pin names'}</span></button>
+      <button type="button" title="Import project" aria-label="Import project" onClick={openDirectory}><FolderOpen size={18}/><span>Import</span></button>
     </aside>
     <main>
       {error && <div className="error-banner"><AlertTriangle size={15}/><span>{error}</span><button onClick={() => setError('')}><X size={14}/></button></div>}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Filter, GitBranch, Maximize2, Minus, Plus, RotateCcw } from 'lucide-react'
+import { getDependencyReachability } from '../developerAnalysis'
 import type { ProjectData } from '../types'
 
 type Props = {
@@ -79,20 +80,56 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
     () => scopedIds ? project.nodes.filter(node => scopedIds.has(node.id)) : project.nodes,
     [project.nodes, scopedIds],
   )
-  const dependencyTrace = useMemo(() => {
-    if (!selected || !project.nodes.some(node => node.id === selected && node.kind === 'file')) return []
-    const ids = new Set([selected])
-    project.edges.forEach(edge => {
-      if (edge.kind === 'dependency' && (edge.source === selected || edge.target === selected)) {
-        ids.add(edge.source)
-        ids.add(edge.target)
-      }
+  const dependencyGraph = useMemo(() => {
+    const filePaths = project.nodes.filter(node => node.kind === 'file').map(node => node.id)
+    const uses = new Map(filePaths.map(path => [path, new Set<string>()]))
+    const usedBy = new Map(filePaths.map(path => [path, new Set<string>()]))
+    const inferredEdges = new Set<string>()
+    project.edges.filter(edge => edge.kind === 'dependency').forEach(edge => {
+      uses.get(edge.source)?.add(edge.target)
+      usedBy.get(edge.target)?.add(edge.source)
+      if (edge.confidence === 'inferred') inferredEdges.add(`${edge.source}\0${edge.target}`)
     })
+    return { uses, usedBy, inferredEdges }
+  }, [project.edges, project.nodes])
+  const selectedRelationships = useMemo(() => {
+    if (!selected || !project.nodes.some(node => node.id === selected && node.kind === 'file')) return null
+    return {
+      uses: getDependencyReachability(selected, dependencyGraph.uses, dependencyGraph.inferredEdges),
+      affected: getDependencyReachability(selected, dependencyGraph.usedBy, dependencyGraph.inferredEdges, true),
+    }
+  }, [dependencyGraph, project.nodes, selected])
+  const dependencyTrace = useMemo(() => {
+    if (!selected || !selectedRelationships) return []
+    const ids = new Set([selected, ...selectedRelationships.uses.paths, ...selectedRelationships.affected.paths])
     return scopedNodes.filter(node => ids.has(node.id))
-  }, [project.edges, project.nodes, scopedNodes, selected])
+  }, [scopedNodes, selected, selectedRelationships])
   const canTraceDependencies = dependencyTrace.some(node => node.id !== selected)
   const selectedTraceTarget = selected ? `${project.createdAt}:${selected}` : null
   const isTracingDependencies = traceTarget === selectedTraceTarget && canTraceDependencies
+  const dependencyHighlights = useMemo(() => {
+    const useNodes = new Set(selectedRelationships?.uses.paths || [])
+    const affectedNodes = new Set(selectedRelationships?.affected.paths || [])
+    const useEdges = new Set<string>()
+    const affectedEdges = new Set<string>()
+    const inferredEdges = new Set<string>()
+    project.edges.filter(edge => edge.kind === 'dependency').forEach(edge => {
+      const key = `${edge.source}\0${edge.target}`
+      const isUse = edge.source === selected || (useNodes.has(edge.source) && useNodes.has(edge.target))
+      const isAffected = affectedNodes.has(edge.source) && (edge.target === selected || affectedNodes.has(edge.target))
+      if (isUse) {
+        useEdges.add(key)
+        if (edge.confidence === 'inferred'
+          || selectedRelationships?.uses.inferredOnly.has(edge.source)
+          || selectedRelationships?.uses.inferredOnly.has(edge.target)) inferredEdges.add(key)
+      }
+      if (isAffected) {
+        affectedEdges.add(key)
+        if (edge.confidence === 'inferred' || selectedRelationships?.affected.inferredOnly.has(edge.source)) inferredEdges.add(key)
+      }
+    })
+    return { useNodes, affectedNodes, useEdges, affectedEdges, inferredEdges }
+  }, [project.edges, selected, selectedRelationships])
   const largeProject = project.nodes.length > 120
   const findingNodes = useMemo(() => {
     const ids = new Set<string>()
@@ -274,8 +311,23 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
         {visibleEdges.map(edge => {
           const source = nodeById.get(edge.source), target = nodeById.get(edge.target)
           if (!source || !target) return null
-          const selectedDependency = edge.kind === 'dependency' && (edge.source === selected || edge.target === selected)
-          return <path key={`${edge.kind}-${edge.source}-${edge.target}`} className={`edge edge-${edge.kind}${selectedDependency ? ' edge-selected' : ''}`} markerEnd={`url(#codeatlas-arrow-${edge.kind}${selectedDependency ? '-selected' : ''})`} d={`M ${source.x + 72} ${source.y} C ${(source.x + target.x) / 2} ${source.y}, ${(source.x + target.x) / 2} ${target.y}, ${target.x - 72} ${target.y}`} />
+          const key = `${edge.source}\0${edge.target}`
+          const usesSelected = edge.kind === 'dependency' && dependencyHighlights.useEdges.has(key)
+          const affectedBySelected = edge.kind === 'dependency' && dependencyHighlights.affectedEdges.has(key)
+          const uncertain = edge.kind === 'dependency' && (edge.confidence === 'inferred' || dependencyHighlights.inferredEdges.has(key))
+          const marker = edge.kind === 'contains'
+            ? 'contains'
+            : affectedBySelected ? 'dependency-impact'
+              : usesSelected ? 'dependency-uses'
+                : uncertain ? 'dependency-inferred' : 'dependency'
+          const title = affectedBySelected
+            ? 'This file may be affected by changing or removing the selected file.'
+            : usesSelected ? 'The selected file uses this module.'
+              : uncertain ? 'Possible local import match inferred from project configuration or module naming.'
+                : edge.kind === 'contains' ? 'This folder contains this item.' : 'Static local import.'
+          return <path key={`${edge.kind}-${edge.source}-${edge.target}`} className={`edge edge-${edge.kind}${usesSelected ? ' edge-uses' : ''}${affectedBySelected ? ' edge-impact' : ''}${uncertain ? ' edge-inferred' : ''}`} markerEnd={`url(#codeatlas-arrow-${marker})`} d={`M ${source.x + 72} ${source.y} C ${(source.x + target.x) / 2} ${source.y}, ${(source.x + target.x) / 2} ${target.y}, ${target.x - 72} ${target.y}`}>
+            <title>{title}</title>
+          </path>
         })}
         <defs>
           <marker id="codeatlas-arrow-contains" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -284,8 +336,14 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
           <marker id="codeatlas-arrow-dependency" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M 0 0 L 10 5 L 0 10 z" className="arrow-dependency" />
           </marker>
-          <marker id="codeatlas-arrow-dependency-selected" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-            <path d="M 0 0 L 10 5 L 0 10 z" className="arrow-dependency-selected" />
+          <marker id="codeatlas-arrow-dependency-uses" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" className="arrow-dependency-uses" />
+          </marker>
+          <marker id="codeatlas-arrow-dependency-impact" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" className="arrow-dependency-impact" />
+          </marker>
+          <marker id="codeatlas-arrow-dependency-inferred" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" className="arrow-dependency-inferred" />
           </marker>
         </defs>
         {visibleNodes.map(originalNode => {
@@ -293,7 +351,10 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
           const label = node.label.length > 18 ? `…${node.label.slice(-17)}` : node.label
           const meta = node.kind === 'folder' ? `folder · ${node.group || 'project root'}` : `${node.lines} lines · ${node.group}`
           const shortMeta = meta.length > 19 ? `…${meta.slice(-18)}` : meta
-          return <g key={node.id} className={`graph-node ${node.kind === 'folder' ? 'folder-node' : 'file-node'} ${selected === node.id ? 'selected' : ''} ${movingNode?.id === node.id ? 'moving-node' : ''}`} transform={`translate(${node.x} ${node.y})`} onPointerDown={event => startNodeDrag(event, node)} onClick={() => onSelect(node.id)} onDoubleClick={() => { if (node.kind === 'folder') onOpenFolder(node.id); else onOpen(node.id) }}>
+          const relationshipClass = dependencyHighlights.useNodes.has(node.id)
+            ? 'uses-node'
+            : dependencyHighlights.affectedNodes.has(node.id) ? 'affected-node' : ''
+          return <g key={node.id} className={`graph-node ${node.kind === 'folder' ? 'folder-node' : 'file-node'} ${relationshipClass} ${selected === node.id ? 'selected' : ''} ${movingNode?.id === node.id ? 'moving-node' : ''}`} transform={`translate(${node.x} ${node.y})`} onPointerDown={event => startNodeDrag(event, node)} onClick={() => onSelect(node.id)} onDoubleClick={() => { if (node.kind === 'folder') onOpenFolder(node.id); else onOpen(node.id) }}>
             <rect x="-72" y="-26" width="144" height="52" rx="8" />
             <circle cx="-52" cy="-8" r="4" className={node.kind === 'folder' ? 'folder-dot' : `lang-${node.language}`} />
             <text x="-40" y="-4" className="node-name" textLength={node.label.length > 18 ? 98 : undefined} lengthAdjust="spacingAndGlyphs">{label}</text>
@@ -303,6 +364,14 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
         })}
       </g>
     </svg>
+    <div className={`graph-legend${breadcrumbs.length ? ' with-breadcrumb' : ''}`} role="note" aria-label="Graph line colors">
+      <strong>LINE COLORS</strong>
+      <span><i className="legend-folder"/>Folder contains</span>
+      <span><i className="legend-import"/>Other local import</span>
+      <span><i className="legend-uses"/>Selected file uses</span>
+      <span><i className="legend-impact"/>May be affected if changed or removed</span>
+      <span><i className="legend-inferred"/>Dotted means possible match</span>
+    </div>
     {breadcrumbs.length > 0 && <nav className="graph-breadcrumb" aria-label="Graph folder path">
       {breadcrumbs.map((crumb, index) => index === breadcrumbs.length - 1
         ? <span key={crumb.id || project.name} aria-current="page">{crumb.label}</span>
@@ -311,7 +380,7 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
     <div className={`graph-tools ${breadcrumbs.length ? 'with-breadcrumb' : ''}`} role="toolbar" aria-label="Graph tools">
       <button type="button" className={showDependencies ? 'active' : ''} aria-pressed={showDependencies} title={showDependencies ? 'Hide dependency arrows' : 'Show dependency arrows'} onClick={() => setShowDependencies(value => !value)}><GitBranch size={13}/>Dependencies</button>
       <button type="button" className={findingsOnly ? 'active' : ''} aria-pressed={findingsOnly} disabled={!findingNodes.length} title={findingNodes.length ? 'Show only files with security, code-pattern, or TODO findings' : 'No code health findings in this project or folder'} onClick={() => { const next = !findingsOnly; setFindingsOnly(next); if (next) { setTraceTarget(null); const focus = findingNodes.find(node => node.id === selected)?.id || findingNodes.find(node => node.kind === 'file')?.id; fitGraph(focus, findingNodes) } }}><Filter size={13}/>Findings</button>
-      <button type="button" className={isTracingDependencies ? 'active' : ''} aria-pressed={isTracingDependencies} disabled={!canTraceDependencies || findingsOnly} title={findingsOnly ? 'Clear the Findings filter before tracing dependencies' : canTraceDependencies ? 'Show only this file and its direct dependencies' : 'Select a file that has dependency connections'} onClick={() => { const next = !isTracingDependencies; setTraceTarget(next ? selectedTraceTarget : null); if (next) { setShowDependencies(true); fitGraph(selected || undefined, dependencyTrace) } }}><Maximize2 size={13}/>{isTracingDependencies ? 'Show all' : 'Trace selected'}</button>
+      <button type="button" className={isTracingDependencies ? 'active' : ''} aria-pressed={isTracingDependencies} disabled={!canTraceDependencies || findingsOnly} title={findingsOnly ? 'Clear the Findings filter before tracing dependencies' : canTraceDependencies ? 'Show this file, everything it uses, and all files that may depend on it' : 'Select a file that has dependency connections'} onClick={() => { const next = !isTracingDependencies; setTraceTarget(next ? selectedTraceTarget : null); if (next) { setShowDependencies(true); fitGraph(selected || undefined, dependencyTrace) } }}><Maximize2 size={13}/>{isTracingDependencies ? 'Show all' : 'Trace selected'}</button>
     </div>
     {largeProject && <div className="graph-scale-hint">Large graph · search to jump to a file, then pan to explore</div>}
     <div className="zoom-controls"><button aria-label="Zoom out" title="Zoom out" onClick={() => setZoom(z => Math.max(.08, z - .1))}><Minus size={14}/></button><span>{Math.round(zoom * 100)}%</span><button aria-label="Zoom in" title="Zoom in" onClick={() => setZoom(z => Math.min(2.2, z + .1))}><Plus size={14}/></button><button aria-label={largeProject ? 'Show readable graph overview' : folderScope ? 'Fit visible files and folders' : 'Fit all files and folders'} title={largeProject ? 'Show readable graph overview' : folderScope ? 'Fit visible files and folders' : 'Fit all files and folders'} onClick={() => fitGraph()}><Maximize2 size={14}/></button><button aria-label="Reset graph view" title="Reset graph view" onClick={() => { setZoom(.72); setPan({ x: 30, y: 25 }) }}><RotateCcw size={14}/></button></div>
