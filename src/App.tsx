@@ -46,13 +46,7 @@ function App() {
 
   useEffect(() => {
     loadProject().then(saved => {
-      if (saved) {
-        setProject(saved)
-        if (localStorage.getItem(ONBOARDING_SEEN_KEY) !== 'true') {
-          setGuideOpen(true)
-          if (window.innerWidth <= 820) setMobileNav(true)
-        }
-      }
+      if (saved) setProject(saved)
     }).catch(() => setError('The saved project could not be opened.'))
   }, [])
 
@@ -81,7 +75,7 @@ function App() {
       setOpenFile(null)
       setOpenLine(null)
       setView('graph')
-      if (localStorage.getItem(ONBOARDING_SEEN_KEY) !== 'true') {
+      if (!project && localStorage.getItem(ONBOARDING_SEEN_KEY) !== 'true') {
         setGuideOpen(true)
         if (window.innerWidth <= 820) setMobileNav(true)
       }
