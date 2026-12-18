@@ -131,8 +131,8 @@ function App() {
     const output: HealthIssue[] = []
     project.nodes.filter(node => node.kind === 'file' && project.files.find(file => file.path === node.path)?.readable).forEach(node => {
       const source = project.files.find(file => file.path === node.path)
-      const locations = source ? findFindingLocations(source.content) : undefined
-      if (node.errors) output.push({ type: 'error', category: 'errors', severity: 'high', label: `${node.errors} likely error pattern${node.errors > 1 ? 's' : ''}`, detail: node.path, path: node.path, ...locations?.error })
+      const locations = source ? findFindingLocations(source.content, source.path) : undefined
+      if (node.errors) output.push({ type: 'error', category: 'errors', severity: 'medium', label: `${node.errors} suspicious code pattern${node.errors > 1 ? 's' : ''}`, detail: node.path, path: node.path, ...locations?.error })
       if (node.security.length) output.push({ type: 'security', category: 'security', severity: 'high', label: `${node.security.length} security pattern${node.security.length > 1 ? 's' : ''}`, detail: `${node.path} · ${node.security.join(', ')}`, path: node.path, ...locations?.security })
       if (node.todos) output.push({ type: 'todo', category: 'maintenance', severity: 'low', label: `${node.todos} TODO marker${node.todos > 1 ? 's' : ''}`, detail: node.path, path: node.path, ...locations?.todo })
       if (node.lines > 500) output.push({ type: 'large', category: 'maintenance', severity: 'medium', label: 'Large module', detail: `${node.lines} lines`, path: node.path })
@@ -189,7 +189,7 @@ function App() {
 
   const openInspectorSource = (path: string, finding?: 'error' | 'security' | 'todo') => {
     const source = project?.files.find(file => file.path === path)
-    const location = finding && source ? findFindingLocations(source.content)[finding] : undefined
+    const location = finding && source ? findFindingLocations(source.content, source.path)[finding] : undefined
     setOpenFile(path)
     setOpenLine(location?.line || null)
   }
@@ -199,7 +199,8 @@ function App() {
       setError('Open a project to use this view.')
       return
     }
-    if (nextView === 'health') setOpenFile(null)
+    setOpenFile(null)
+    setOpenLine(null)
     setView(nextView)
     setMobileNav(false)
   }
@@ -233,7 +234,7 @@ function App() {
           <button className="primary" onClick={openDirectory}><FolderOpen size={17}/>Open local project</button>
           <div className="trust-row"><span><ShieldCheck size={14}/>Nothing leaves your browser</span><span><Code2 size={14}/>No account required</span></div>
         </div>
-      </section> : <section className="workspace">
+      </section> : <section className={`workspace ${view === 'graph' ? 'workspace-graph' : 'workspace-content'}`}>
         <div className="workspace-head">
           <div><small>PROJECT</small><h1>{project.name}</h1></div>
           <div className="project-stats"><span><strong>{project.nodes.filter(node => node.kind === 'file').length}</strong>files</span><span><strong>{Math.max(0, project.nodes.filter(node => node.kind === 'folder').length - 1)}</strong>folders</span><span><strong>{project.edges.filter(edge => edge.kind === 'dependency').length}</strong>dependencies</span><span><strong>{issues.length}</strong>findings</span></div>
@@ -248,10 +249,10 @@ function App() {
             <button className={healthFilter === 'security' ? 'active' : ''} onClick={() => setHealthFilter('security')}><LockKeyhole size={13}/>Security</button>
             <button className={healthFilter === 'maintenance' ? 'active' : ''} onClick={() => setHealthFilter('maintenance')}><Wrench size={13}/>Maintenance</button>
           </div>
-          <div className="issue-grid">{visibleIssues.map((issue,index) => <button key={`${issue.path}-${index}`} className={`severity-${issue.severity}`} title={issue.snippet || issue.detail} onClick={() => { setSelected(issue.path || null); setOpenFile(issue.path || null); setOpenLine(issue.line || null) }}><AlertTriangle size={15}/><div><strong>{issue.label}</strong><span>{issue.detail}</span>{issue.line && <code>Line {issue.line}: {issue.snippet}</code>}</div></button>)}</div>
+          <div className="issue-grid">{visibleIssues.map((issue,index) => <button key={`${issue.path}-${index}`} className={`severity-${issue.severity}`} title={issue.snippet || issue.detail} onClick={() => { setSelected(issue.path || null); setOpenFile(issue.path || null); setOpenLine(issue.line || null) }}><AlertTriangle size={15}/><div className="issue-copy"><strong>{issue.label}</strong><span>{issue.detail}</span>{issue.line && <code>Line {issue.line}: {issue.snippet}</code>}</div></button>)}</div>
           {visibleIssues.length === 0 && <div className="empty-notes"><ShieldCheck size={24}/><span>No findings in this category.</span></div>}
         </div>}
-        {view === 'notes' && <div className="notes-view"><h2>Architecture notes</h2><p>Decision records and implementation context attached to modules.</p>{Object.entries(project.notes).filter(([,note]) => note).map(([path,note]) => <button type="button" className="note-card" key={path} onClick={() => { const target = project.nodes.find(node => node.path === path); setSelected(target?.id || (path === '' ? 'folder:' : null)); setQuery(''); setView('graph') }}><code>{path || project.name}</code><span>{note}</span></button>)}{Object.values(project.notes).every(note => !note) && <div className="empty-notes"><StickyNote size={24}/><span>Select a module in the graph and add its first architecture note.</span></div>}</div>}
+        {view === 'notes' && <div className="notes-view"><h2>Architecture notes</h2><p>Decision records and implementation context attached to modules.</p>{Object.entries(project.notes).filter(([,note]) => note).map(([path,note]) => <button type="button" className="note-card" key={path} onClick={() => { const target = project.nodes.find(node => node.path === path); setSelected(target?.id || (path === '' ? 'folder:' : null)); setQuery(''); setOpenFile(null); setOpenLine(null); setView('graph') }}><code>{path || project.name}</code><span>{note}</span></button>)}{Object.values(project.notes).every(note => !note) && <div className="empty-notes"><StickyNote size={24}/><span>Select a module in the graph and add its first architecture note.</span></div>}</div>}
       </section>}
       {openSourceFile && <CodeViewer file={openSourceFile} line={openLine} onClose={() => { setOpenFile(null); setOpenLine(null) }}/>}
     </main>

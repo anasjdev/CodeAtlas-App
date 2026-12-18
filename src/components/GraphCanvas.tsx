@@ -82,13 +82,18 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, query }: Prop
             <path d="M 0 0 L 10 5 L 0 10 z" />
           </marker>
         </defs>
-        {visible.map(node => <g key={node.id} className={`graph-node ${node.kind === 'folder' ? 'folder-node' : 'file-node'} ${selected === node.id ? 'selected' : ''}`} transform={`translate(${node.x} ${node.y})`} onClick={() => onSelect(node.id)} onDoubleClick={() => { if (node.kind === 'file') onOpen(node.id) }}>
-          <rect x="-72" y="-26" width="144" height="52" rx="8" />
-          <circle cx="-52" cy="-8" r="4" className={node.kind === 'folder' ? 'folder-dot' : `lang-${node.language}`} />
-          <text x="-40" y="-4" className="node-name">{node.kind === 'folder' ? node.label : node.label.length > 22 ? `…${node.label.slice(-21)}` : node.label}</text>
-          <text x="-40" y="13" className="node-meta">{node.kind === 'folder' ? `folder · ${node.group || 'project root'}` : `${node.lines} lines · ${node.group}`}</text>
-          <title>{node.kind === 'folder' ? `${node.path || project.name} — folder` : `${node.path} — double-click to open source`}</title>
-        </g>)}
+        {visible.map(node => {
+          const label = node.label.length > 18 ? `…${node.label.slice(-17)}` : node.label
+          const meta = node.kind === 'folder' ? `folder · ${node.group || 'project root'}` : `${node.lines} lines · ${node.group}`
+          const shortMeta = meta.length > 19 ? `…${meta.slice(-18)}` : meta
+          return <g key={node.id} className={`graph-node ${node.kind === 'folder' ? 'folder-node' : 'file-node'} ${selected === node.id ? 'selected' : ''}`} transform={`translate(${node.x} ${node.y})`} onClick={() => onSelect(node.id)} onDoubleClick={() => { if (node.kind === 'file') onOpen(node.id) }}>
+            <rect x="-72" y="-26" width="144" height="52" rx="8" />
+            <circle cx="-52" cy="-8" r="4" className={node.kind === 'folder' ? 'folder-dot' : `lang-${node.language}`} />
+            <text x="-40" y="-4" className="node-name" textLength={node.label.length > 18 ? 98 : undefined} lengthAdjust="spacingAndGlyphs">{label}</text>
+            <text x="-40" y="13" className="node-meta" textLength={meta.length > 19 ? 98 : undefined} lengthAdjust="spacingAndGlyphs">{shortMeta}</text>
+            <title>{node.kind === 'folder' ? `${node.path || project.name} — folder` : `${node.path} — double-click to open source`}</title>
+          </g>
+        })}
       </g>
     </svg>
     <div className="zoom-controls"><button aria-label="Zoom out" title="Zoom out" onClick={() => setZoom(z => Math.max(.08, z - .1))}><Minus size={14}/></button><span>{Math.round(zoom * 100)}%</span><button aria-label="Zoom in" title="Zoom in" onClick={() => setZoom(z => Math.min(2.2, z + .1))}><Plus size={14}/></button><button aria-label="Fit all files and folders" title="Fit all files and folders" onClick={fitGraph}><Maximize2 size={14}/></button><button aria-label="Reset graph view" title="Reset graph view" onClick={() => { setZoom(.72); setPan({ x: 30, y: 25 }) }}><RotateCcw size={14}/></button></div>

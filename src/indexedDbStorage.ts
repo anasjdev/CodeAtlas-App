@@ -1,5 +1,5 @@
 import { openDB } from 'idb'
-import { buildProject } from './parser'
+import { buildProject, parseFile } from './parser'
 import type { ProjectData } from './types'
 
 const dbPromise = openDB('codeatlas', 1, {
@@ -24,38 +24,22 @@ export async function loadProject(): Promise<ProjectData | undefined> {
   const pathsIncludeProjectRoot = files.length > 0 && files.every(file => file.path.startsWith(rootPrefix))
   const hasDuplicateProjectFolder = project.folders?.includes(project.name)
     || project.nodes.some(node => node.kind === 'folder' && node.path === project.name)
-  if (!hasFolderGraph || pathsIncludeProjectRoot || hasDuplicateProjectFolder) {
-    const migratedFiles = pathsIncludeProjectRoot
-      ? files.map(file => ({ ...file, path: file.path.slice(rootPrefix.length) }))
-      : files
-    const folders = (project.folders || []).map(path => (
-      pathsIncludeProjectRoot && path.startsWith(rootPrefix) ? path.slice(rootPrefix.length) : path
-    )).filter(path => path !== project.name)
-    const notes = Object.fromEntries(Object.entries(project.notes || {}).map(([path, note]) => {
-      if (path === project.name) return ['', note]
-      return [pathsIncludeProjectRoot && path.startsWith(rootPrefix) ? path.slice(rootPrefix.length) : path, note]
-    }))
-    return {
-      ...buildProject(project.name, migratedFiles, folders),
-      notes,
-      createdAt: project.createdAt,
-    }
-  }
+  const stripProjectPrefix = !hasFolderGraph || pathsIncludeProjectRoot || hasDuplicateProjectFolder
+  const migratedFiles = files.map(file => {
+    const path = stripProjectPrefix && file.path.startsWith(rootPrefix) ? file.path.slice(rootPrefix.length) : file.path
+    return parseFile(path, file.content, file.size, file.readable)
+  })
+  const folders = (project.folders || []).map(path => (
+    stripProjectPrefix && path.startsWith(rootPrefix) ? path.slice(rootPrefix.length) : path
+  )).filter(path => path !== project.name)
+  const notes = Object.fromEntries(Object.entries(project.notes || {}).map(([path, note]) => {
+    if (path === project.name) return ['', note]
+    return [stripProjectPrefix && path.startsWith(rootPrefix) ? path.slice(rootPrefix.length) : path, note]
+  }))
   return {
-    ...project,
-    files,
-    folders: project.folders || [],
-    nodes: project.nodes.map(node => ({
-      ...node,
-      kind: node.kind || 'file',
-      security: node.security || [],
-      errors: node.errors || 0,
-    })),
-    edges: project.edges.map(edge => ({
-      ...edge,
-      kind: edge.kind || 'dependency',
-    })),
-    notes: project.notes || {},
+    ...buildProject(project.name, migratedFiles, folders),
+    notes,
+    createdAt: project.createdAt,
   }
 }
 

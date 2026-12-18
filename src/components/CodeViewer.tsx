@@ -34,6 +34,13 @@ export function CodeViewer({ file, line, onClose }: Props) {
     if (!target) return
     target.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }, [line, file])
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [onClose])
   if (!file) return null
   const copy = async () => {
     await navigator.clipboard.writeText(file.content)
@@ -46,7 +53,7 @@ export function CodeViewer({ file, line, onClose }: Props) {
       <FileCode2 size={15}/>
       <div><strong>{file.name}</strong><code>{file.path}</code></div>
       <button onClick={copy}>{copied ? 'Copied' : <Copy size={14}/>}</button>
-      <button onClick={onClose}><X size={15}/></button>
+      <button aria-label="Close source viewer" title="Close source viewer" onClick={onClose}><X size={15}/></button>
     </header>
     {expanded && <div ref={scrollRef} className="code-scroll">
       {!file.readable ? <p className="unavailable-preview">Preview unavailable for binary files or files larger than 2 MB. The file is still included in the project graph.</p> : lines.map((lineText, index) => <div className={`code-line ${line === index + 1 ? 'target-line' : ''}`} key={`${index}-${lineText}`} data-line={index + 1}>

@@ -21,7 +21,7 @@ Choose a project folder. CodeAtlas maps files under their parent folders and dra
 
 CodeAtlas skips `node_modules`, `.git`, `dist`, `build`, `coverage`, `.vite`, and `.next`. It analyzes readable text files locally, including code, markup, configuration, and documentation. Browsers with the native folder picker also include empty folders in the hierarchy.
 
-Health and security checks use local pattern matching for common provider keys, AWS secret keys, bearer/JWT credentials, database URLs, private keys, risky `eval`/HTML injection patterns, and insecure HTTP URLs. Credential material is redacted in finding snippets, but remains visible in the local source viewer. These heuristics can produce false positives or miss unsupported formats, so review findings manually.
+Health and security checks use local pattern matching for empty `catch` blocks, empty promise rejection handlers, debugger statements, common provider keys, AWS secret keys, bearer/JWT credentials, database URLs, private keys, risky `eval`/HTML injection patterns, and insecure HTTP URLs. Ordinary `console.error` calls and thrown errors are not flagged by themselves. Script-pattern checks ignore comments and strings and scan only script blocks in HTML, Vue, and Svelte files. Credential material is redacted in finding snippets, but remains visible in the local source viewer. These heuristics can produce false positives or miss unsupported formats, so review findings manually.
 
 The public app includes a crawlable CodeAtlas guide, focused search keywords, canonical and social metadata, SoftwareApplication structured data, a sitemap, and a robots policy. The interactive project workspace remains separate from the below-the-fold guide.
 

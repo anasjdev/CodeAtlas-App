@@ -65,6 +65,139 @@ const securityPatterns: SecurityPattern[] = [
 
 type SecurityMatch = { name: string; start: number; end: number; redact: boolean }
 
+type ErrorPattern = { name: string; regex: RegExp }
+
+const errorPatterns: ErrorPattern[] = [
+  { name: 'Empty catch block', regex: /\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}/g },
+  { name: 'Empty promise rejection handler', regex: /\.catch\s*\(\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*\{\s*\}\s*\)/g },
+  { name: 'Debugger statement', regex: /\bdebugger\s*;?/g },
+]
+
+type ErrorMatch = { name: string; start: number; end: number }
+
+function maskJavaScriptCommentsAndStrings(content: string) {
+  const output = content.split('')
+  let state: 'code' | 'single' | 'double' | 'template' | 'line-comment' | 'block-comment' = 'code'
+  let canStartRegex = true
+  for (let index = 0; index < content.length; index += 1) {
+    const character = content[index]
+    const next = content[index + 1]
+    if (state === 'line-comment') {
+      if (character === '\n') state = 'code'
+      else output[index] = ' '
+      continue
+    }
+    if (state === 'block-comment') {
+      if (character !== '\n') output[index] = ' '
+      if (character === '*' && next === '/') {
+        output[index + 1] = ' '
+        index += 1
+        state = 'code'
+      }
+      continue
+    }
+    if (state === 'single' || state === 'double' || state === 'template') {
+      if (character !== '\n') output[index] = ' '
+      if (character === '\\') {
+        if (index + 1 < content.length && content[index + 1] !== '\n') output[index + 1] = ' '
+        index += 1
+      } else if ((state === 'single' && character === "'") || (state === 'double' && character === '"') || (state === 'template' && character === '`')) {
+        state = 'code'
+        canStartRegex = false
+      }
+      continue
+    }
+    if (character === '/' && next === '/') {
+      output[index] = ' '
+      output[index + 1] = ' '
+      index += 1
+      state = 'line-comment'
+    } else if (character === '/' && next === '*') {
+      output[index] = ' '
+      output[index + 1] = ' '
+      index += 1
+      state = 'block-comment'
+    } else if (character === '/' && canStartRegex) {
+      let end = index + 1
+      let inCharacterClass = false
+      let escaped = false
+      while (end < content.length && content[end] !== '\n') {
+        const current = content[end]
+        if (escaped) escaped = false
+        else if (current === '\\') escaped = true
+        else if (current === '[') inCharacterClass = true
+        else if (current === ']') inCharacterClass = false
+        else if (current === '/' && !inCharacterClass) {
+          end += 1
+          while (/[a-z]/i.test(content[end] || '')) end += 1
+          break
+        }
+        end += 1
+      }
+      for (let cursor = index; cursor < end; cursor += 1) output[cursor] = ' '
+      index = end - 1
+      canStartRegex = false
+    } else if (character === "'") {
+      output[index] = ' '
+      state = 'single'
+    } else if (character === '"') {
+      output[index] = ' '
+      state = 'double'
+    } else if (character === '`') {
+      output[index] = ' '
+      state = 'template'
+    } else if (/[A-Za-z_$]/.test(character)) {
+      let end = index + 1
+      while (/[A-Za-z0-9_$]/.test(content[end] || '')) end += 1
+      const word = content.slice(index, end)
+      canStartRegex = /^(?:return|throw|case|delete|void|typeof|new|in|of|yield|await|else|do|instanceof)$/.test(word)
+      index = end - 1
+    } else if (/\d/.test(character)) {
+      while (/\w/.test(content[index + 1] || '')) index += 1
+      canStartRegex = false
+    } else if (/\s/.test(character)) {
+      continue
+    } else if (character === ')' || character === ']' || character === '}' || character === '.') {
+      canStartRegex = false
+    } else if ((character === '+' || character === '-') && next === character) {
+      index += 1
+      canStartRegex = false
+    } else {
+      canStartRegex = true
+    }
+  }
+  return output.join('')
+}
+
+function errorScanSource(content: string, path: string) {
+  if (/\.(?:html?|vue|svelte)$/i.test(path)) {
+    const output: string[] = content.split('').map(character => character === '\n' ? '\n' : ' ')
+    const script = /<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi
+    let match: RegExpExecArray | null
+    while ((match = script.exec(content))) {
+      const start = match.index + match[0].indexOf(match[1])
+      for (let index = 0; index < match[1].length; index += 1) output[start + index] = match[1][index]
+    }
+    return maskJavaScriptCommentsAndStrings(output.join(''))
+  }
+  if (!/\.(?:[cm]?jsx?|tsx?|java|kt|kts|cs|php|c|h|cc|cpp|cxx|hpp)$/i.test(path)) return ''
+  return maskJavaScriptCommentsAndStrings(content)
+}
+
+function findErrorMatches(content: string, path: string): ErrorMatch[] {
+  const scanSource = errorScanSource(content, path)
+  const matches: ErrorMatch[] = []
+  for (const { name, regex } of errorPatterns) {
+    regex.lastIndex = 0
+    let match: RegExpExecArray | null
+    while ((match = regex.exec(scanSource))) {
+      matches.push({ name, start: match.index, end: match.index + match[0].length })
+      if (match[0].length === 0) regex.lastIndex += 1
+    }
+  }
+  return matches.sort((left, right) => left.start - right.start)
+}
+
 function findSecurityMatches(content: string): SecurityMatch[] {
   const found: SecurityMatch[] = []
   for (const { name, regex, captureGroup, redact = true } of securityPatterns) {
@@ -98,9 +231,10 @@ function maskSensitiveSnippet(content: string, start: number, end: number, secur
   return output + content.slice(cursor, end)
 }
 
-export function findFindingLocations(content: string) {
+export function findFindingLocations(content: string, path = 'source.js') {
   const lines = content.split(/\r?\n/)
   const securityMatches = findSecurityMatches(content)
+  const errorMatches = findErrorMatches(content, path)
   const lineStarts = [0]
   for (let index = 0; index < content.length; index += 1) {
     if (content[index] === '\n') lineStarts.push(index + 1)
@@ -115,28 +249,23 @@ export function findFindingLocations(content: string) {
     return { line: index + 1, snippet: maskSensitiveSnippet(content, start, end, securityMatches).trim() }
   }
   const lineOffset = (index: number) => index < 0 ? undefined : lineStarts[index]
-  const errorIndex = lines.findIndex(line => /console\.error\s*\(|throw\s+new\s+Error\s*\(|catch\s*\([^)]*\)\s*\{\s*\}/.test(line))
   const todoIndex = lines.findIndex(line => /TODO|FIXME/i.test(line))
   const firstSecurityOffset = securityMatches.reduce<number | undefined>(
     (first, match) => first === undefined || match.start < first ? match.start : first,
     undefined,
   )
   return {
-    error: atOffset(lineOffset(errorIndex)),
+    error: atOffset(errorMatches[0]?.start),
     security: atOffset(firstSecurityOffset),
     todo: atOffset(lineOffset(todoIndex)),
   }
 }
 
-export function findFindingLine(content: string, type: 'error' | 'security' | 'todo') {
-  return findFindingLocations(content)[type]
+export function findFindingLine(content: string, type: 'error' | 'security' | 'todo', path = 'source.js') {
+  return findFindingLocations(content, path)[type]
 }
 
-const errorsFrom = (content: string) => (
-  (content.match(/\bconsole\.error\s*\(/g) || []).length +
-  (content.match(/\bthrow\s+new\s+Error\s*\(/g) || []).length +
-  (content.match(/\bcatch\s*\([^)]*\)\s*\{\s*\}/g) || []).length
-)
+const errorsFrom = (content: string, path: string) => findErrorMatches(content, path).length
 
 const layoutNodes = (nodes: GraphNode[], edges: GraphEdge[]) => {
   const children = new Map<string, string[]>()
@@ -281,7 +410,7 @@ export function parseFile(path: string, content: string, size = new Blob([conten
     todos: (content.match(/TODO|FIXME/gi) || []).length,
     test: /(?:^|\/)(?:__tests__|tests?)(?:\/|$)|(?:\.test|\.spec)\.[^.]+$/i.test(cleanPath),
     security: [...new Set(securityMatches.map(match => match.name))],
-    errors: readable ? errorsFrom(content) : 0,
+    errors: readable ? errorsFrom(content, cleanPath) : 0,
   }
 }
 
