@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Copy, FileCode2, X } from 'lucide-react'
 import type { SourceFile } from '../types'
 
-type Props = { file: SourceFile | null; onClose: () => void }
+type Props = { file: SourceFile | null; line: number | null; onClose: () => void }
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -23,10 +23,17 @@ const highlight = (line: string) => {
   return output + escapeHtml(line.slice(cursor))
 }
 
-export function CodeViewer({ file, onClose }: Props) {
+export function CodeViewer({ file, line, onClose }: Props) {
   const [expanded, setExpanded] = useState(true)
   const [copied, setCopied] = useState(false)
+  const scrollRef = useRef<HTMLDivElement>(null)
   const lines = useMemo(() => file?.content.split(/\r?\n/) || [], [file])
+  useEffect(() => {
+    if (!line || !scrollRef.current) return
+    const target = scrollRef.current.querySelector<HTMLElement>(`[data-line="${line}"]`)
+    if (!target) return
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [line, file])
   if (!file) return null
   const copy = async () => {
     await navigator.clipboard.writeText(file.content)
@@ -41,10 +48,10 @@ export function CodeViewer({ file, onClose }: Props) {
       <button onClick={copy}>{copied ? 'Copied' : <Copy size={14}/>}</button>
       <button onClick={onClose}><X size={15}/></button>
     </header>
-    {expanded && <div className="code-scroll">
-      {lines.map((line, index) => <div className="code-line" key={`${index}-${line}`} data-line={index + 1}>
+    {expanded && <div ref={scrollRef} className="code-scroll">
+      {!file.readable ? <p className="unavailable-preview">Preview unavailable for binary files or files larger than 2 MB. The file is still included in the project graph.</p> : lines.map((lineText, index) => <div className={`code-line ${line === index + 1 ? 'target-line' : ''}`} key={`${index}-${lineText}`} data-line={index + 1}>
         <span className="line-number">{index + 1}</span>
-        <code dangerouslySetInnerHTML={{ __html: highlight(line) || ' ' }} />
+        <code dangerouslySetInnerHTML={{ __html: highlight(lineText) || ' ' }} />
       </div>)}
     </div>}
   </section>

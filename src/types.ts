@@ -3,6 +3,8 @@ export type SourceFile = {
   name: string
   language: 'typescript' | 'javascript' | 'python' | 'css' | 'html' | 'json' | 'markdown' | 'yaml' | 'shell' | 'config' | 'data' | 'other'
   content: string
+  size: number
+  readable: boolean
   lines: number
   imports: string[]
   todos: number
@@ -13,6 +15,7 @@ export type SourceFile = {
 
 export type GraphNode = {
   id: string
+  kind: 'file' | 'folder'
   label: string
   path: string
   group: string
@@ -26,7 +29,7 @@ export type GraphNode = {
   y: number
 }
 
-export type GraphEdge = { source: string; target: string }
+export type GraphEdge = { source: string; target: string; kind: 'dependency' | 'contains' }
 
 export type ProjectData = {
   name: string

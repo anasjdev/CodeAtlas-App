@@ -35,19 +35,22 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, query }: Prop
           if (!visibleIds.has(edge.source) || !visibleIds.has(edge.target)) return null
           const source = nodeById.get(edge.source), target = nodeById.get(edge.target)
           if (!source || !target) return null
-          return <path key={`${edge.source}-${edge.target}`} className="edge" markerEnd="url(#codeatlas-arrow)" d={`M ${source.x + 72} ${source.y} C ${(source.x + target.x) / 2} ${source.y}, ${(source.x + target.x) / 2} ${target.y}, ${target.x - 72} ${target.y}`} />
+          return <path key={`${edge.kind}-${edge.source}-${edge.target}`} className={`edge edge-${edge.kind}`} markerEnd={`url(#codeatlas-arrow-${edge.kind})`} d={`M ${source.x + 72} ${source.y} C ${(source.x + target.x) / 2} ${source.y}, ${(source.x + target.x) / 2} ${target.y}, ${target.x - 72} ${target.y}`} />
         })}
         <defs>
-          <marker id="codeatlas-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <marker id="codeatlas-arrow-contains" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" className="arrow-contains" />
+          </marker>
+          <marker id="codeatlas-arrow-dependency" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M 0 0 L 10 5 L 0 10 z" />
           </marker>
         </defs>
-        {visible.map(node => <g key={node.id} className={`graph-node ${selected === node.id ? 'selected' : ''}`} transform={`translate(${node.x} ${node.y})`} onClick={() => onSelect(node.id)} onDoubleClick={() => onOpen(node.id)}>
+        {visible.map(node => <g key={node.id} className={`graph-node ${node.kind === 'folder' ? 'folder-node' : 'file-node'} ${selected === node.id ? 'selected' : ''}`} transform={`translate(${node.x} ${node.y})`} onClick={() => onSelect(node.id)} onDoubleClick={() => { if (node.kind === 'file') onOpen(node.id) }}>
           <rect x="-72" y="-26" width="144" height="52" rx="8" />
-          <circle cx="-52" cy="-8" r="4" className={`lang-${node.language}`} />
-          <text x="-40" y="-4" className="node-name">{node.label.length > 22 ? `…${node.label.slice(-21)}` : node.label}</text>
-          <text x="-40" y="13" className="node-meta">{node.lines} lines · {node.group}</text>
-          <title>{node.path} — double-click to open source</title>
+          <circle cx="-52" cy="-8" r="4" className={node.kind === 'folder' ? 'folder-dot' : `lang-${node.language}`} />
+          <text x="-40" y="-4" className="node-name">{node.kind === 'folder' ? node.label : node.label.length > 22 ? `…${node.label.slice(-21)}` : node.label}</text>
+          <text x="-40" y="13" className="node-meta">{node.kind === 'folder' ? `folder · ${node.group || 'project root'}` : `${node.lines} lines · ${node.group}`}</text>
+          <title>{node.kind === 'folder' ? `${node.path || project.name} — folder` : `${node.path} — double-click to open source`}</title>
         </g>)}
       </g>
     </svg>

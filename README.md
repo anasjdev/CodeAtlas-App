@@ -17,15 +17,9 @@ npm run build
 
 ## Importing a project
 
-Choose the root folder of a source project. CodeAtlas reads supported source files locally and skips `node_modules`, `.git`, `dist`, `build`, `coverage`, `.vite`, and `.next`.
+Choose a project folder. CodeAtlas maps files under their parent folders and draws separate containment and dependency arrows. Every file outside the excluded generated/dependency directories appears in the graph, including binary or oversized files; binary files and files larger than 2 MB are listed without a source preview.
 
-Supported source types:
-
-- TypeScript and JavaScript
-- Python
-- CSS and SCSS
-- HTML
-- JSON
+CodeAtlas skips `node_modules`, `.git`, `dist`, `build`, `coverage`, `.vite`, and `.next`. It analyzes readable text files locally, including code, markup, configuration, and documentation; folder-picker support may vary by browser.
 
 The app has no backend and does not upload project files.
 

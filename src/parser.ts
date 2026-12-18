@@ -61,6 +61,16 @@ const securityPatterns: [string, RegExp][] = [
 
 const securityFrom = (content: string) => securityPatterns.filter(([, pattern]) => pattern.test(content)).map(([name]) => name)
 
+export function findFindingLine(content: string, type: 'error' | 'security' | 'todo') {
+  const lines = content.split(/\r?\n/)
+  const index = lines.findIndex(line => {
+    if (type === 'error') return /console\.error\s*\(|throw\s+new\s+Error\s*\(|catch\s*\([^)]*\)\s*\{\s*\}/.test(line)
+    if (type === 'security') return securityPatterns.some(([, pattern]) => pattern.test(line))
+    return /TODO|FIXME/i.test(line)
+  })
+  return index < 0 ? undefined : { line: index + 1, snippet: lines[index].trim() }
+}
+
 const errorsFrom = (content: string) => (
   (content.match(/\bconsole\.error\s*\(/g) || []).length +
   (content.match(/\bthrow\s+new\s+Error\s*\(/g) || []).length +
@@ -71,7 +81,7 @@ const layoutNodes = (nodes: GraphNode[], edges: GraphEdge[]) => {
   const children = new Map<string, string[]>()
   const incoming = new Map<string, number>()
   nodes.forEach(node => incoming.set(node.id, 0))
-  edges.forEach(edge => {
+  edges.filter(edge => edge.kind === 'contains').forEach(edge => {
     children.set(edge.source, [...(children.get(edge.source) || []), edge.target])
     incoming.set(edge.target, (incoming.get(edge.target) || 0) + 1)
   })
@@ -107,15 +117,52 @@ const layoutNodes = (nodes: GraphNode[], edges: GraphEdge[]) => {
 
 export function buildProject(name: string, files: SourceFile[]): ProjectData {
   const paths = new Set(files.map(file => normalize(file.path)))
-  const nodeByPath = new Map<string, GraphNode>()
-  const nodes = files.map(file => {
+  const nodes: GraphNode[] = []
+  const folderPaths = new Set<string>()
+  files.forEach(file => {
     const path = normalize(file.path)
-    const parts = path.split('/')
-    const node: GraphNode = {
+    const parts = path.split('/').slice(0, -1)
+    parts.forEach((_part, index) => folderPaths.add(parts.slice(0, index + 1).join('/')))
+  })
+  const rootId = 'folder:'
+  nodes.push({
+    id: rootId,
+    kind: 'folder',
+    label: name,
+    path: '',
+    group: '',
+    language: 'other',
+    lines: 0,
+    todos: 0,
+    test: false,
+    security: [],
+    errors: 0,
+    x: 0,
+    y: 0,
+  })
+  folderPaths.forEach(path => nodes.push({
+    id: `folder:${path}`,
+    kind: 'folder',
+    label: path.split('/').pop() || path,
+    path,
+    group: parent(path),
+    language: 'other',
+    lines: 0,
+    todos: 0,
+    test: false,
+    security: [],
+    errors: 0,
+    x: 0,
+    y: 0,
+  }))
+  files.forEach(file => {
+    const path = normalize(file.path)
+    nodes.push({
       id: path,
+      kind: 'file',
       label: path,
       path,
-      group: parts.length > 1 ? parts[0] : 'root',
+      group: parent(path) || 'root',
       language: file.language,
       lines: file.lines,
       todos: file.todos,
@@ -124,23 +171,30 @@ export function buildProject(name: string, files: SourceFile[]): ProjectData {
       errors: file.errors,
       x: 0,
       y: 0,
-    }
-    nodeByPath.set(path, node)
-    return node
+    })
   })
   const edges: GraphEdge[] = []
+  folderPaths.forEach(path => {
+    const parentPath = parent(path)
+    edges.push({ source: parentPath ? `folder:${parentPath}` : rootId, target: `folder:${path}`, kind: 'contains' })
+  })
+  files.forEach(file => {
+    const path = normalize(file.path)
+    const parentPath = parent(path)
+    edges.push({ source: parentPath ? `folder:${parentPath}` : rootId, target: path, kind: 'contains' })
+  })
   files.forEach(file => {
     const source = normalize(file.path)
     file.imports.forEach(specifier => {
       const target = resolveImport(source, specifier, paths)
-      if (target && target !== source) edges.push({ source, target })
+      if (target && target !== source) edges.push({ source, target, kind: 'dependency' })
     })
   })
-  const dedupedEdges = edges.filter((edge, index) => edges.findIndex(item => item.source === edge.source && item.target === edge.target) === index)
+  const dedupedEdges = edges.filter((edge, index) => edges.findIndex(item => item.source === edge.source && item.target === edge.target && item.kind === edge.kind) === index)
   return { name, files, nodes: layoutNodes(nodes, dedupedEdges), edges: dedupedEdges, notes: {}, createdAt: Date.now() }
 }
 
-export function parseFile(path: string, content: string): SourceFile {
+export function parseFile(path: string, content: string, size = new Blob([content]).size, readable = true): SourceFile {
   const cleanPath = normalize(path)
   const name = cleanPath.split('/').pop() || cleanPath
   return {
@@ -148,13 +202,34 @@ export function parseFile(path: string, content: string): SourceFile {
     name,
     language: languageFor(cleanPath),
     content,
-    lines: content.split(/\r?\n/).length,
-    imports: importsFrom(content),
+    size,
+    readable,
+    lines: readable ? content.split(/\r?\n/).length : 0,
+    imports: readable && sourceExtensions.test(name) ? importsFrom(content) : [],
     todos: (content.match(/TODO|FIXME/gi) || []).length,
     test: /(?:^|\/)(?:__tests__|tests?)(?:\/|$)|(?:\.test|\.spec)\.[^.]+$/i.test(cleanPath),
-    security: securityFrom(content),
-    errors: errorsFrom(content),
+    security: readable ? securityFrom(content) : [],
+    errors: readable ? errorsFrom(content) : 0,
   }
+}
+
+const isBinary = (bytes: Uint8Array, mimeType: string) => {
+  if (/^(?:image|audio|video|font)\//i.test(mimeType)) return true
+  const sample = bytes.subarray(0, Math.min(bytes.length, 8192))
+  if (sample.includes(0)) return true
+  let controls = 0
+  sample.forEach(byte => {
+    if (byte < 7 || (byte > 13 && byte < 32)) controls += 1
+  })
+  return sample.length > 0 && controls / sample.length > 0.1
+}
+
+async function sourceFileFromHandle(path: string, handle: FileSystemFileHandle): Promise<SourceFile> {
+  const file = await handle.getFile()
+  if (file.size > 2_000_000) return parseFile(path, '', file.size, false)
+  const bytes = new Uint8Array(await file.slice(0, 8192).arrayBuffer())
+  if (isBinary(bytes, file.type)) return parseFile(path, '', file.size, false)
+  return parseFile(path, await file.text(), file.size)
 }
 
 export async function readDirectory(handle: FileSystemDirectoryHandle): Promise<SourceFile[]> {
@@ -163,9 +238,8 @@ export async function readDirectory(handle: FileSystemDirectoryHandle): Promise<
     for await (const entry of directory.values()) {
       if (entry.kind === 'directory') {
         if (!ignored.has(entry.name)) await walk(entry as FileSystemDirectoryHandle, `${prefix}${entry.name}/`)
-      } else if (sourceExtensions.test(entry.name)) {
-        const file = await (entry as FileSystemFileHandle).getFile()
-        if (file.size <= 2_000_000) files.push(parseFile(`${prefix}${file.name}`, await file.text()))
+      } else {
+        files.push(await sourceFileFromHandle(`${prefix}${entry.name}`, entry as FileSystemFileHandle))
       }
     }
   }
@@ -176,10 +250,12 @@ export async function readDirectory(handle: FileSystemDirectoryHandle): Promise<
 export function readFileList(fileList: FileList): Promise<SourceFile[]> {
   return Promise.all([...fileList].filter(file => {
     const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name
-    return sourceExtensions.test(file.name) && !path.split('/').some(segment => ignored.has(segment))
+    return !path.split('/').some(segment => ignored.has(segment))
   }).map(async file => {
     const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name
-    if (file.size > 2_000_000) return null
-    return parseFile(path, await file.text())
-  })).then(files => files.filter((file): file is SourceFile => file !== null))
+    if (file.size > 2_000_000) return parseFile(path, '', file.size, false)
+    const bytes = new Uint8Array(await file.slice(0, 8192).arrayBuffer())
+    if (isBinary(bytes, file.type)) return parseFile(path, '', file.size, false)
+    return parseFile(path, await file.text(), file.size)
+  }))
 }

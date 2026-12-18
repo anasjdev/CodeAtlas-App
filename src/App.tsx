@@ -3,7 +3,7 @@ import { AlertTriangle, Archive, Bug, Code2, Download, ExternalLink, FileJson, F
 import { GraphCanvas } from './components/GraphCanvas'
 import { Inspector } from './components/Inspector'
 import { CodeViewer } from './components/CodeViewer'
-import { buildProject, readFileList } from './parser'
+import { buildProject, findFindingLine, readDirectory, readFileList } from './parser'
 import { loadProject, saveProject } from './indexedDbStorage'
 import type { HealthIssue, ProjectData, SourceFile } from './types'
 
@@ -33,6 +33,7 @@ function App() {
   const [view, setView] = useState<'graph' | 'health' | 'notes'>('graph')
   const [healthFilter, setHealthFilter] = useState<'all' | 'errors' | 'security' | 'maintenance'>('all')
   const [openFile, setOpenFile] = useState<string | null>(null)
+  const [openLine, setOpenLine] = useState<number | null>(null)
   const [mobileNav, setMobileNav] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -67,8 +68,23 @@ function App() {
     }
   }
 
-  const openDirectory = () => {
+  const openDirectory = async () => {
     setError('')
+    const showDirectoryPicker = (window as Window & {
+      showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>
+    }).showDirectoryPicker
+    if (showDirectoryPicker) {
+      setLoading(true)
+      try {
+        const handle = await showDirectoryPicker.call(window)
+        await importFiles(await readDirectory(handle), handle.name)
+      } catch (reason) {
+        if (!(reason instanceof DOMException && reason.name === 'AbortError')) setError('The selected folder could not be read.')
+      } finally {
+        setLoading(false)
+      }
+      return
+    }
     if (!fileInput.current) {
       setError('This browser cannot open a project folder.')
       return
@@ -104,20 +120,19 @@ function App() {
   const issues = useMemo<HealthIssue[]>(() => {
     if (!project) return []
     const output: HealthIssue[] = []
-    project.nodes.forEach(node => {
+    project.nodes.filter(node => node.kind === 'file' && project.files.find(file => file.path === node.path)?.readable).forEach(node => {
       const source = project.files.find(file => file.path === node.path)
-      const sourceLines = source?.content.split(/\r?\n/) || []
-      const errorLine = sourceLines.findIndex(line => /console\.error|throw\s+new\s+Error|catch\s*\([^)]*\)\s*\{\s*\}/.test(line))
-      const securityLine = sourceLines.findIndex(line => /(?:sk-|AKIA|ASIA|gh[pousr]_|github_pat_|AIza|postgres:\/\/|mysql:\/\/|mongodb|redis:\/\/|BEGIN .*PRIVATE KEY|api[_-]?key|secret|token|password)\s*[:=]?/.test(line))
-      const todoLine = sourceLines.findIndex(line => /TODO|FIXME/.test(line))
-      if (node.errors) output.push({ type: 'error', category: 'errors', severity: 'high', label: `${node.errors} likely error pattern${node.errors > 1 ? 's' : ''}`, detail: node.path, path: node.path, line: errorLine >= 0 ? errorLine + 1 : undefined, snippet: errorLine >= 0 ? sourceLines[errorLine].trim() : undefined })
-      if (node.security.length) output.push({ type: 'security', category: 'security', severity: 'high', label: `${node.security.length} security pattern${node.security.length > 1 ? 's' : ''}`, detail: `${node.path} · ${node.security.join(', ')}`, path: node.path, line: securityLine >= 0 ? securityLine + 1 : undefined, snippet: securityLine >= 0 ? sourceLines[securityLine].trim() : undefined })
-      if (node.todos) output.push({ type: 'todo', category: 'maintenance', severity: 'low', label: `${node.todos} TODO marker${node.todos > 1 ? 's' : ''}`, detail: node.path, path: node.path, line: todoLine >= 0 ? todoLine + 1 : undefined, snippet: todoLine >= 0 ? sourceLines[todoLine].trim() : undefined })
+      const errorLocation = source ? findFindingLine(source.content, 'error') : undefined
+      const securityLocation = source ? findFindingLine(source.content, 'security') : undefined
+      const todoLocation = source ? findFindingLine(source.content, 'todo') : undefined
+      if (node.errors) output.push({ type: 'error', category: 'errors', severity: 'high', label: `${node.errors} likely error pattern${node.errors > 1 ? 's' : ''}`, detail: node.path, path: node.path, ...errorLocation })
+      if (node.security.length) output.push({ type: 'security', category: 'security', severity: 'high', label: `${node.security.length} security pattern${node.security.length > 1 ? 's' : ''}`, detail: `${node.path} · ${node.security.join(', ')}`, path: node.path, ...securityLocation })
+      if (node.todos) output.push({ type: 'todo', category: 'maintenance', severity: 'low', label: `${node.todos} TODO marker${node.todos > 1 ? 's' : ''}`, detail: node.path, path: node.path, ...todoLocation })
       if (node.lines > 500) output.push({ type: 'large', category: 'maintenance', severity: 'medium', label: 'Large module', detail: `${node.lines} lines`, path: node.path })
       if (!node.test && node.language !== 'css' && node.language !== 'json') output.push({ type: 'test', category: 'maintenance', severity: 'low', label: 'No test naming match', detail: node.path, path: node.path })
     })
-    project.nodes.forEach(node => {
-      const connected = project.edges.some(edge => edge.source === node.id || edge.target === node.id)
+    project.nodes.filter(node => node.kind === 'file' && project.files.find(file => file.path === node.path)?.readable).forEach(node => {
+      const connected = project.edges.some(edge => edge.kind === 'dependency' && (edge.source === node.id || edge.target === node.id))
       if (!connected) output.push({ type: 'orphan', category: 'maintenance', severity: 'low', label: 'Orphan module', detail: node.path, path: node.path })
     })
     return output
@@ -138,8 +153,10 @@ function App() {
       setError('Open a project before exporting.')
       return
     }
-    const lines = [`# ${project.name} — Architecture Report`, '', `Generated ${new Date().toLocaleString()}`, '', `- ${project.nodes.length} modules`, `- ${project.edges.length} dependencies`, `- ${issues.length} health findings`, '', '## Modules']
-    project.nodes.forEach(node => lines.push(`- \`${node.path}\` — ${node.lines} lines, ${node.language}`))
+    const files = project.nodes.filter(node => node.kind === 'file')
+    const dependencies = project.edges.filter(edge => edge.kind === 'dependency')
+    const lines = [`# ${project.name} — Architecture Report`, '', `Generated ${new Date().toLocaleString()}`, '', `- ${files.length} files`, `- ${dependencies.length} dependencies`, `- ${issues.length} health findings`, '', '## Files']
+    files.forEach(node => lines.push(`- \`${node.path}\` — ${node.lines} lines, ${node.language}`))
     lines.push('', '## Architecture Notes')
     Object.entries(project.notes).forEach(([path, note]) => lines.push(`### ${path}`, '', note || '_No note_', ''))
     download(`${project.name}-architecture.md`, lines.join('\n'), 'text/markdown')
@@ -150,9 +167,11 @@ function App() {
       setError('Open a project before exporting.')
       return
     }
-    const rows = project.nodes.map(node => `<tr><td>${escapeHtml(node.path)}</td><td>${escapeHtml(node.language)}</td><td>${node.lines}</td><td>${node.todos}</td></tr>`).join('')
+    const rows = project.nodes.filter(node => node.kind === 'file').map(node => `<tr><td>${escapeHtml(node.path)}</td><td>${escapeHtml(node.language)}</td><td>${node.lines}</td><td>${node.todos}</td></tr>`).join('')
     const name = escapeHtml(project.name)
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${name} — CodeAtlas Report</title><style>body{font:14px/1.6 system-ui;max-width:900px;margin:48px auto;padding:0 24px;color:#18181b}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:10px;text-align:left}code{background:#eee;padding:2px 5px}</style></head><body><h1>${name}</h1><p>Architecture report generated by CodeAtlas.</p><h2>Summary</h2><p>${project.nodes.length} modules · ${project.edges.length} dependencies · ${issues.length} findings</p><table><thead><tr><th>Module</th><th>Language</th><th>Lines</th><th>TODOs</th></tr></thead><tbody>${rows}</tbody></table></body></html>`
+    const fileCount = project.nodes.filter(node => node.kind === 'file').length
+    const dependencyCount = project.edges.filter(edge => edge.kind === 'dependency').length
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${name} — CodeAtlas Report</title><style>body{font:14px/1.6 system-ui;max-width:900px;margin:48px auto;padding:0 24px;color:#18181b}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:10px;text-align:left}code{background:#eee;padding:2px 5px}</style></head><body><h1>${name}</h1><p>Architecture report generated by CodeAtlas.</p><h2>Summary</h2><p>${fileCount} files · ${dependencyCount} dependencies · ${issues.length} findings</p><table><thead><tr><th>File</th><th>Language</th><th>Lines</th><th>TODOs</th></tr></thead><tbody>${rows}</tbody></table></body></html>`
     download(`${project.name}-architecture.html`, html, 'text/html')
   }
 
@@ -203,10 +222,10 @@ function App() {
       </section> : <section className="workspace">
         <div className="workspace-head">
           <div><small>PROJECT</small><h1>{project.name}</h1></div>
-          <div className="project-stats"><span><strong>{project.nodes.length}</strong>modules</span><span><strong>{project.edges.length}</strong>dependencies</span><span><strong>{issues.length}</strong>findings</span></div>
+          <div className="project-stats"><span><strong>{project.nodes.filter(node => node.kind === 'file').length}</strong>files</span><span><strong>{Math.max(0, project.nodes.filter(node => node.kind === 'folder').length - 1)}</strong>folders</span><span><strong>{project.edges.filter(edge => edge.kind === 'dependency').length}</strong>dependencies</span><span><strong>{issues.length}</strong>findings</span></div>
           <label className="search"><Search size={14}/><input aria-label="Search modules and file paths" value={query} onChange={e => setQuery(e.target.value)} placeholder="Find index.html or a file…"/>{query && <span className="search-count">{searchMatches.length} match{searchMatches.length === 1 ? '' : 'es'}</span>}<button className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}><X size={13}/></button></label>
         </div>
-        {view === 'graph' && <div className="workspace-body"><GraphCanvas project={project} selected={selected} onSelect={setSelected} onOpen={id => setOpenFile(id)} query={query}/><Inspector project={project} node={selectedNode} onNote={updateNote}/></div>}
+        {view === 'graph' && <div className="workspace-body"><GraphCanvas project={project} selected={selected} onSelect={setSelected} onOpen={id => { setOpenFile(id); setOpenLine(null) }} query={query}/><Inspector project={project} node={selectedNode} onNote={updateNote}/></div>}
         {view === 'health' && <div className="health-view">
           <div className="health-summary"><ShieldCheck size={28}/><h2>Health & Security</h2><p>{issues.length === 0 ? 'No automated findings.' : `${issues.length} findings worth reviewing.`}</p></div>
           <div className="health-tabs">
@@ -215,12 +234,12 @@ function App() {
             <button className={healthFilter === 'security' ? 'active' : ''} onClick={() => setHealthFilter('security')}><LockKeyhole size={13}/>Security</button>
             <button className={healthFilter === 'maintenance' ? 'active' : ''} onClick={() => setHealthFilter('maintenance')}><Wrench size={13}/>Maintenance</button>
           </div>
-          <div className="issue-grid">{visibleIssues.map((issue,index) => <button key={`${issue.path}-${index}`} className={`severity-${issue.severity}`} title={issue.snippet || issue.detail} onClick={() => { setSelected(issue.path || null); setOpenFile(issue.path || null) }}><AlertTriangle size={15}/><div><strong>{issue.label}</strong><span>{issue.detail}</span>{issue.line && <code>Line {issue.line}: {issue.snippet}</code>}</div></button>)}</div>
+          <div className="issue-grid">{visibleIssues.map((issue,index) => <button key={`${issue.path}-${index}`} className={`severity-${issue.severity}`} title={issue.snippet || issue.detail} onClick={() => { setSelected(issue.path || null); setOpenFile(issue.path || null); setOpenLine(issue.line || null) }}><AlertTriangle size={15}/><div><strong>{issue.label}</strong><span>{issue.detail}</span>{issue.line && <code>Line {issue.line}: {issue.snippet}</code>}</div></button>)}</div>
           {visibleIssues.length === 0 && <div className="empty-notes"><ShieldCheck size={24}/><span>No findings in this category.</span></div>}
         </div>}
         {view === 'notes' && <div className="notes-view"><h2>Architecture notes</h2><p>Decision records and implementation context attached to modules.</p>{Object.entries(project.notes).filter(([,note]) => note).map(([path,note]) => <article key={path}><code>{path}</code><p>{note}</p></article>)}{Object.values(project.notes).every(note => !note) && <div className="empty-notes"><StickyNote size={24}/><span>Select a module in the graph and add its first architecture note.</span></div>}</div>}
       </section>}
-      {openSourceFile && <CodeViewer file={openSourceFile} onClose={() => setOpenFile(null)}/>}
+      {openSourceFile && <CodeViewer file={openSourceFile} line={openLine} onClose={() => { setOpenFile(null); setOpenLine(null) }}/>}
     </main>
     <footer><span><ShieldCheck size={13}/>Your project stays on this device</span><a href="https://anasjdev.github.io/MY_SKILLS/" target="_blank" rel="noopener noreferrer"><ExternalLink size={13}/>Built by Anas Interactive</a></footer>
   </div>
