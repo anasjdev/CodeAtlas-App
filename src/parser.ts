@@ -306,7 +306,7 @@ export function findFindingLocations(content: string, path = 'source.js') {
     return { line: index + 1, snippet: maskSensitiveSnippet(content, start, end, securityMatches).trim() }
   }
   const lineOffset = (index: number) => index < 0 ? undefined : lineStarts[index]
-  const todoIndex = lines.findIndex(line => /TODO|FIXME/i.test(line))
+  const todoIndex = lines.findIndex(line => /\b(?:TODO|FIXME|XXX)\b/i.test(line))
   const firstSecurityOffset = securityMatches.reduce<number | undefined>(
     (first, match) => first === undefined || match.start < first ? match.start : first,
     undefined,
@@ -479,7 +479,7 @@ export function parseFile(path: string, content: string, size = new Blob([conten
     readable,
     lines: readable ? content.split(/\r?\n/).length : 0,
     imports: readable && sourceExtensions.test(name) ? importsFrom(content) : [],
-    todos: (content.match(/TODO|FIXME/gi) || []).length,
+    todos: (content.match(/\b(?:TODO|FIXME|XXX)\b/gi) || []).length,
     test: /(?:^|\/)(?:__tests__|tests?)(?:\/|$)|(?:\.test|\.spec)\.[^.]+$/i.test(cleanPath),
     security: [...new Set(securityMatches.map(match => match.name))],
     errors: readable ? errorsFrom(content, cleanPath) : 0,

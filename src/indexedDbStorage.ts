@@ -50,6 +50,7 @@ export async function loadProject(): Promise<ProjectData | undefined> {
     ...rebuilt,
     nodes,
     notes,
+    todoWorkflow: project.todoWorkflow || {},
     createdAt: project.createdAt,
   }
 }

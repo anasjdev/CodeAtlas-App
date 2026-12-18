@@ -31,6 +31,11 @@ export type GraphNode = {
 
 export type GraphEdge = { source: string; target: string; kind: 'dependency' | 'contains' }
 
+export type TodoWorkflowState = {
+  status: 'open' | 'in-progress' | 'done'
+  priority: 'low' | 'normal' | 'high'
+}
+
 export type ProjectData = {
   name: string
   layoutVersion?: number
@@ -39,6 +44,7 @@ export type ProjectData = {
   nodes: GraphNode[]
   edges: GraphEdge[]
   notes: Record<string, string>
+  todoWorkflow?: Record<string, TodoWorkflowState>
   createdAt: number
 }
 

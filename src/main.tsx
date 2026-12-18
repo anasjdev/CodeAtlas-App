@@ -5,6 +5,7 @@ import './folder-scope.css'
 import './onboarding.css'
 import './seo-guide.css'
 import './large-project-health.css'
+import './developer-views.css'
 import App from './App.tsx'
 
 createRoot(document.getElementById('root')!).render(

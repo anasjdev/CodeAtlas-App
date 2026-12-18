@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Archive, Bug, CircleHelp, Code2, Download, ExternalLink, FileJson, FolderOpen, LockKeyhole, Menu, Network, Search, ShieldCheck, StickyNote, Trash2, Wrench, X } from 'lucide-react'
+import { AlertTriangle, Archive, BarChart3, Bug, CircleHelp, Code2, Download, ExternalLink, FileJson, FileSearch, FlaskConical, FolderOpen, GitBranch, ListTodo, LockKeyhole, Menu, Network, Search, ShieldCheck, StickyNote, Trash2, Wrench, X } from 'lucide-react'
 import { GraphCanvas } from './components/GraphCanvas'
 import { Inspector } from './components/Inspector'
 import { CodeViewer } from './components/CodeViewer'
 import { OnboardingGuide } from './components/OnboardingGuide'
+import { DeveloperView, type DeveloperViewName } from './components/DeveloperViews'
 import { buildProject, findFindingLocations, getSecurityGuidance, readDirectory, readFileList } from './parser'
 import { loadProject, saveProject } from './indexedDbStorage'
-import type { HealthIssue, ProjectData, SourceFile } from './types'
+import type { HealthIssue, ProjectData, SourceFile, TodoWorkflowState } from './types'
 
 const ONBOARDING_SEEN_KEY = 'codeatlas:basics-onboarding-seen'
+type WorkspaceView = 'graph' | 'health' | 'notes' | DeveloperViewName
+const isDeveloperView = (view: WorkspaceView): view is DeveloperViewName => (
+  view === 'dependencies' || view === 'search' || view === 'todos' || view === 'tests' || view === 'overview'
+)
 
 const download = (name: string, content: string, type: string) => {
   const url = URL.createObjectURL(new Blob([content], { type }))
@@ -33,7 +38,7 @@ function App() {
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [view, setView] = useState<'graph' | 'health' | 'notes'>('graph')
+  const [view, setView] = useState<WorkspaceView>('graph')
   const [guideOpen, setGuideOpen] = useState(false)
   const [healthFilter, setHealthFilter] = useState<'all' | 'errors' | 'security' | 'maintenance'>('all')
   const [openFile, setOpenFile] = useState<string | null>(null)
@@ -214,6 +219,13 @@ function App() {
     setProject({ ...project, notes: { ...project.notes, [path]: value } })
   }
 
+  const updateTodoWorkflow = (id: string, state: TodoWorkflowState) => {
+    setProject(current => current ? {
+      ...current,
+      todoWorkflow: { ...(current.todoWorkflow || {}), [id]: state },
+    } : current)
+  }
+
   const deleteNote = (path: string) => {
     setProject(current => {
       if (!current) return current
@@ -262,7 +274,7 @@ function App() {
     setOpenLine(location?.line || null)
   }
 
-  const navigateView = (nextView: 'graph' | 'health' | 'notes') => {
+  const navigateView = (nextView: WorkspaceView) => {
     if (!project) {
       setError('Open a project to use this view.')
       return
@@ -270,6 +282,16 @@ function App() {
     setOpenFile(null)
     setOpenLine(null)
     setView(nextView)
+    setMobileNav(false)
+  }
+
+  const openDeveloperSource = (path: string, line?: number) => {
+    const scopedPath = project?.nodes.find(node => node.id === folderScope)?.path
+    if (scopedPath && !path.startsWith(`${scopedPath}/`)) setFolderScope(null)
+    focusGraphNode(path)
+    setOpenFile(path)
+    setOpenLine(line || null)
+    setView('graph')
     setMobileNav(false)
   }
 
@@ -303,9 +325,14 @@ function App() {
     </header>
     <input ref={fileInput} hidden type="file" multiple onChange={fileFallback}/>
     <aside className={`navrail ${mobileNav ? 'open' : ''}`}>
-      <button className={view === 'graph' ? 'active' : ''} onClick={() => navigateView('graph')}><Network size={18}/><span>Graph</span></button>
-      <button className={view === 'health' ? 'active' : ''} onClick={() => navigateView('health')}><ShieldCheck size={18}/><span>Health & Security</span></button>
-      <button className={view === 'notes' ? 'active' : ''} onClick={() => navigateView('notes')}><StickyNote size={18}/><span>Notes</span></button>
+      <button title="Graph" aria-label="Graph" className={view === 'graph' ? 'active' : ''} onClick={() => navigateView('graph')}><Network size={18}/><span>Graph</span></button>
+      <button title="Dependencies & Impact" aria-label="Dependencies & Impact" className={view === 'dependencies' ? 'active' : ''} onClick={() => navigateView('dependencies')}><GitBranch size={18}/><span>Dependencies &amp; Impact</span></button>
+      <button title="Code Search" aria-label="Code Search" className={view === 'search' ? 'active' : ''} onClick={() => navigateView('search')}><FileSearch size={18}/><span>Code Search</span></button>
+      <button title="TODOs & Work" aria-label="TODOs & Work" className={view === 'todos' ? 'active' : ''} onClick={() => navigateView('todos')}><ListTodo size={18}/><span>TODOs &amp; Work</span></button>
+      <button title="Test Explorer" aria-label="Test Explorer" className={view === 'tests' ? 'active' : ''} onClick={() => navigateView('tests')}><FlaskConical size={18}/><span>Test Explorer</span></button>
+      <button title="Project Overview" aria-label="Project Overview" className={view === 'overview' ? 'active' : ''} onClick={() => navigateView('overview')}><BarChart3 size={18}/><span>Project Overview</span></button>
+      <button title="Health & Security" aria-label="Health & Security" className={view === 'health' ? 'active' : ''} onClick={() => navigateView('health')}><ShieldCheck size={18}/><span>Health &amp; Security</span></button>
+      <button title="Notes" aria-label="Notes" className={view === 'notes' ? 'active' : ''} onClick={() => navigateView('notes')}><StickyNote size={18}/><span>Notes</span></button>
       <div/>
       <button onClick={openDirectory}><FolderOpen size={18}/><span>Import</span></button>
     </aside>
@@ -323,7 +350,7 @@ function App() {
         <div className="workspace-head">
           <div><small>PROJECT</small><h1>{project.name}</h1></div>
           <div className="project-stats"><span><strong>{project.nodes.filter(node => node.kind === 'file').length}</strong>files</span><span><strong>{Math.max(0, project.nodes.filter(node => node.kind === 'folder').length - 1)}</strong>folders</span><span><strong>{project.edges.filter(edge => edge.kind === 'dependency').length}</strong>dependencies</span><span><strong>{issues.length}</strong>findings</span></div>
-          <label className="search"><Search size={14}/><input aria-label="Search modules and file paths" value={query} onChange={e => setQuery(e.target.value)} placeholder="Find index.html or a file…"/>{query && <span className="search-count">{searchMatches.length} match{searchMatches.length === 1 ? '' : 'es'}</span>}<button className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}><X size={13}/></button></label>
+          {view === 'graph' && <label className="search"><Search size={14}/><input aria-label="Search modules and file paths" value={query} onChange={e => setQuery(e.target.value)} placeholder="Find index.html or a file…"/>{query && <span className="search-count">{searchMatches.length} match{searchMatches.length === 1 ? '' : 'es'}</span>}<button className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}><X size={13}/></button></label>}
         </div>
         {view === 'graph' && <div className="workspace-body"><GraphCanvas project={project} selected={selected} onSelect={setSelected} onOpen={openGraphFile} onOpenFolder={openGraphFolder} onScopeChange={changeGraphFolder} onMoveNode={moveGraphNode} focusRequest={focusRequest} folderScope={folderScope} query={query}/><Inspector project={project} node={selectedNode} onNote={updateNote} onDeleteNote={deleteNote} onOpen={openInspectorSource} onOpenFolder={openGraphFolder} onFocus={focusGraphNode}/></div>}
         {view === 'health' && <div className="health-view">
@@ -339,6 +366,7 @@ function App() {
           {visibleIssues.length === 0 && <div className="empty-notes"><ShieldCheck size={24}/><span>No findings in this category.</span></div>}
         </div>}
         {view === 'notes' && <div className="notes-view"><h2>Architecture notes</h2><p>Decision records and implementation context attached to modules.</p>{Object.entries(project.notes).filter(([,note]) => note).map(([path,note]) => <article className="note-card" key={path}><button type="button" className="note-card-open" onClick={() => { const target = project.nodes.find(node => node.path === path); const targetId = target?.id || (path === '' ? 'folder:' : null); setFolderScope(null); if (targetId) focusGraphNode(targetId); setQuery(''); setOpenFile(null); setOpenLine(null); setView('graph') }}><code>{path || project.name}</code><span>{note}</span></button><button type="button" className="note-card-delete" onClick={() => deleteNote(path)} aria-label={`Delete note for ${path || project.name}`} title="Delete note"><Trash2 size={14}/></button></article>)}{Object.values(project.notes).every(note => !note) && <div className="empty-notes"><StickyNote size={24}/><span>Select a module in the graph and add its first architecture note.</span></div>}</div>}
+        {isDeveloperView(view) && <DeveloperView view={view} project={project} selectedPath={selectedNode?.kind === 'file' ? selectedNode.path : null} onOpenSource={openDeveloperSource} onUpdateTodo={updateTodoWorkflow}/>}
       </section>}
       {openSourceFile && <CodeViewer file={openSourceFile} line={openLine} onClose={() => { setOpenFile(null); setOpenLine(null) }}/>}
       {guideOpen && <OnboardingGuide projectReady={!!project} onClose={closeGuide}/>}

@@ -27,6 +27,18 @@ Health and security checks use local pattern matching for empty `catch` blocks, 
 
 For large projects, the graph keeps its initial overview at a readable zoom around the project root instead of shrinking every node to fit. Use search to jump to a file, drag the canvas to pan, and zoom to inspect nearby folders. Off-screen nodes and links are omitted from rendering to keep the canvas responsive.
 
+## Developer workbench
+
+The left navigation includes five local analysis views:
+
+- **Dependencies & Impact** explores direct and transitive local imports, reverse dependents, likely change impact, and circular import groups. These relationships come from static import parsing; dynamic imports and external package dependencies may be missed.
+- **Code Search** searches readable file contents with path, language, case, and whole-word filters, then opens the selected source line.
+- **TODOs & Work** lists `TODO`, `FIXME`, and `XXX` markers. Status and priority are stored with the project in browser storage and survive reloads.
+- **Test Explorer** groups test-named files with likely source files based on paths and filenames. This is heuristic discovery only; CodeAtlas does not execute tests or report their results.
+- **Project Overview** summarizes scanned files, languages, local imports, work markers, likely entry points, project manifests, and file/folder size hotspots.
+
+All five views analyze the currently opened project in the browser. Search results and file references open the local source preview; no project data is uploaded.
+
 The public app includes a crawlable CodeAtlas guide, focused search keywords, canonical and social metadata, SoftwareApplication structured data, a sitemap, and a robots policy. The interactive project workspace remains separate from the below-the-fold guide.
 
 The app has no backend and does not upload project files. It analyzes files in the browser and saves project data in browser storage for reopening. Core workflows are tested, but testing cannot guarantee the software is error-free or secure for every use. The website host may process ordinary connection information when a visitor loads the app.
