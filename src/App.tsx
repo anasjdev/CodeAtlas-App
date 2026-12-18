@@ -95,6 +95,12 @@ function App() {
 
   const selectedNode = project?.nodes.find(node => node.id === selected) || null
   const openSourceFile = project?.files.find(file => file.path === openFile) || null
+  const searchMatches = useMemo(() => {
+    if (!project) return []
+    const normalized = query.trim().toLowerCase()
+    if (!normalized) return project.nodes
+    return project.nodes.filter(node => `${node.label} ${node.path} ${node.group}`.toLowerCase().includes(normalized))
+  }, [project, query])
   const issues = useMemo<HealthIssue[]>(() => {
     if (!project) return []
     const output: HealthIssue[] = []
@@ -198,7 +204,7 @@ function App() {
         <div className="workspace-head">
           <div><small>PROJECT</small><h1>{project.name}</h1></div>
           <div className="project-stats"><span><strong>{project.nodes.length}</strong>modules</span><span><strong>{project.edges.length}</strong>dependencies</span><span><strong>{issues.length}</strong>findings</span></div>
-          <label className="search"><Search size={14}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Find module…"/></label>
+          <label className="search"><Search size={14}/><input aria-label="Search modules and file paths" value={query} onChange={e => setQuery(e.target.value)} placeholder="Find index.html or a file…"/>{query && <span className="search-count">{searchMatches.length} match{searchMatches.length === 1 ? '' : 'es'}</span>}<button className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}><X size={13}/></button></label>
         </div>
         {view === 'graph' && <div className="workspace-body"><GraphCanvas project={project} selected={selected} onSelect={setSelected} onOpen={id => setOpenFile(id)} query={query}/><Inspector project={project} node={selectedNode} onNote={updateNote}/></div>}
         {view === 'health' && <div className="health-view">

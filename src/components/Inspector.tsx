@@ -12,10 +12,10 @@ export function Inspector({ project, node, onNote }: Props) {
     <h2>{node.label}</h2><code>{node.path}</code>
     <div className="metric-row"><div><strong>{node.lines}</strong><span>lines</span></div><div><strong>{incoming}</strong><span>incoming</span></div><div><strong>{outgoing}</strong><span>outgoing</span></div></div>
     <div className="health-list">
-      <div>{node.errors ? <Bug size={15}/> : <CheckCircle2 size={15}/>}<span>{node.errors ? `${node.errors} likely error pattern${node.errors > 1 ? 's' : ''}` : 'No likely error patterns'}</span></div>
-      <div>{node.security.length ? <LockKeyhole size={15}/> : <CheckCircle2 size={15}/>}<span>{node.security.length ? `${node.security.length} security pattern${node.security.length > 1 ? 's' : ''}` : 'No security patterns'}</span></div>
-      <div>{node.todos ? <AlertTriangle size={15}/> : <CheckCircle2 size={15}/>}<span>{node.todos ? `${node.todos} TODO marker${node.todos > 1 ? 's' : ''}` : 'No TODO markers'}</span></div>
-      <div>{node.test ? <CheckCircle2 size={15}/> : <AlertTriangle size={15}/>}<span>{node.test ? 'Test file' : 'No test naming match'}</span></div>
+      <div className={node.errors ? 'status-error' : 'status-good'}>{node.errors ? <Bug size={15}/> : <CheckCircle2 size={15}/>}<span>{node.errors ? `${node.errors} likely error pattern${node.errors > 1 ? 's' : ''}` : 'No likely error patterns'}</span></div>
+      <div className={node.security.length ? 'status-error' : 'status-good'}>{node.security.length ? <LockKeyhole size={15}/> : <CheckCircle2 size={15}/>}<span>{node.security.length ? `${node.security.length} security pattern${node.security.length > 1 ? 's' : ''}` : 'No security patterns'}</span></div>
+      <div className={node.todos ? 'status-warning' : 'status-good'}>{node.todos ? <AlertTriangle size={15}/> : <CheckCircle2 size={15}/>}<span>{node.todos ? `${node.todos} TODO marker${node.todos > 1 ? 's' : ''}` : 'No TODO markers'}</span></div>
+      <div className={node.test ? 'status-good' : 'status-warning'}>{node.test ? <CheckCircle2 size={15}/> : <AlertTriangle size={15}/>}<span>{node.test ? 'Test file' : 'No test naming match'}</span></div>
     </div>
     <label className="note-label"><StickyNote size={14}/> Architecture note</label>
     <textarea className="architecture-note" value={project.notes[node.path] || ''} onChange={e => onNote(node.path, e.target.value)} placeholder="Document intent, constraints, or follow-up work…"/>

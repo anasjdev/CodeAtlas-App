@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Minus, Plus, RotateCcw } from 'lucide-react'
 import type { ProjectData } from '../types'
 
@@ -12,6 +12,13 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, query }: Prop
   const visible = useMemo(() => project.nodes.filter(node => `${node.label} ${node.path}`.toLowerCase().includes(query.toLowerCase())), [project.nodes, query])
   const visibleIds = new Set(visible.map(node => node.id))
   const nodeById = new Map(project.nodes.map(node => [node.id, node]))
+  useEffect(() => {
+    if (!query.trim() || visible.length === 0) return
+    const target = visible[0]
+    const width = root.current?.parentElement?.clientWidth || 800
+    const height = root.current?.parentElement?.clientHeight || 600
+    setPan({ x: width / 2 - target.x * zoom, y: height / 2 - target.y * zoom })
+  }, [query, visible, zoom])
   const move = (event: React.PointerEvent) => {
     if (!drag) return
     setPan({ x: pan.x + event.clientX - drag.x, y: pan.y + event.clientY - drag.y })
