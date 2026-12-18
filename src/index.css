@@ -72,5 +72,24 @@
 .note-actions button:disabled{opacity:.5;cursor:default}
 .notes-view .note-card{display:block;width:100%;margin-top:12px;padding:18px;border:1px solid #27272a;border-radius:8px;background:#16161a;text-align:left}
 .notes-view .note-card:hover{border-color:#8b5cf6}
-.notes-view .note-card code{display:block;font:9px JetBrains Mono,monospace;color:#8b5cf6}
-.notes-view .note-card span{display:block;margin-top:10px;font-size:12px;line-height:1.7;white-space:pre-wrap;color:#d4d4d8}
+.notes-view .note-card{display:flex;align-items:flex-start;gap:12px}
+.note-card-open{flex:1;min-width:0;border:0;background:transparent;padding:0;text-align:left}
+.notes-view .note-card-open code{display:block;font:9px JetBrains Mono,monospace;color:#8b5cf6}
+.notes-view .note-card-open span{display:block;margin-top:10px;font-size:12px;line-height:1.7;white-space:pre-wrap;color:#d4d4d8}
+.note-card-delete{display:grid;place-items:center;flex:none;border:1px solid #3f2727;border-radius:5px;padding:7px;background:#211516;color:#fca5a5}
+.note-card-delete:hover,.note-actions .delete-note-button:hover{border-color:#ef4444;background:#3a1c1c;color:#fecaca}
+.note-actions>div{display:flex;gap:6px;flex:none}
+.note-actions .delete-note-button{padding:7px;border-color:#3f2727;background:#211516;color:#fca5a5}
+.inspector-tabs{position:sticky;top:-20px;z-index:2;display:flex;gap:4px;margin:-20px -20px 18px;padding:9px 10px 0;border-bottom:1px solid #27272a;background:#101012}
+.inspector-tabs button{flex:1;border:0;border-bottom:2px solid transparent;background:transparent;padding:9px 5px;color:#71717a;font-size:10px}
+.inspector-tabs button:hover,.inspector-tabs button.active{border-bottom-color:#8b5cf6;color:#e4e4e7}
+.project-files-tree{margin:0 -10px}
+.project-tree-row{display:flex;align-items:center;gap:6px;width:100%;min-width:0;border:0;border-radius:4px;background:transparent;padding-top:6px;padding-right:8px;padding-bottom:6px;color:#a1a1aa;text-align:left;font-size:10px}
+.project-tree-row:hover{background:#1b1b20;color:#e4e4e7}
+.project-tree-row.selected{background:#27272a;color:#fff}
+.project-tree-row>svg{flex:none}
+.project-tree-disclosure{width:13px;flex:none}
+.project-tree-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-tree-empty{padding:0 10px;color:#71717a;font-size:10px}
+.graph-node{cursor:grab;touch-action:none}
+.graph-node.moving-node{cursor:grabbing}

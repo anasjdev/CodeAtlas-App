@@ -33,6 +33,7 @@ export type GraphEdge = { source: string; target: string; kind: 'dependency' | '
 
 export type ProjectData = {
   name: string
+  layoutVersion?: number
   files: SourceFile[]
   folders: string[]
   nodes: GraphNode[]

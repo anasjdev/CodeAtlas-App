@@ -19,6 +19,8 @@ npm run build
 
 Choose a project folder. CodeAtlas maps files under their parent folders and draws separate containment and dependency arrows. Every file outside the excluded generated/dependency directories appears in the graph, including binary or oversized files; binary files and files larger than 2 MB are listed without a source preview.
 
+The graph begins with a parent-grouped hierarchy. Drag nodes to arrange the map to your liking; their positions are saved locally and restored on reload. Use the Inspector tabs to switch between module details and a collapsible Project files tree. Select a folder to focus it in the graph, or select a file to open its source preview. Saved notes can be removed from either the module Inspector or the Architecture notes view.
+
 CodeAtlas skips `node_modules`, `.git`, `dist`, `build`, `coverage`, `.vite`, and `.next`. It analyzes readable text files locally, including code, markup, configuration, and documentation. Browsers with the native folder picker also include empty folders in the hierarchy.
 
 Health and security checks use local pattern matching for empty `catch` blocks, empty promise rejection handlers, debugger statements, common provider keys, AWS secret keys, bearer/JWT credentials, database URLs, private keys, risky `eval`/HTML injection patterns, and insecure HTTP URLs. Ordinary `console.error` calls and thrown errors are not flagged by themselves. Script-pattern checks ignore comments and strings and scan only script blocks in HTML, Vue, and Svelte files. Credential material is redacted in finding snippets, but remains visible in the local source viewer. These heuristics can produce false positives or miss unsupported formats, so review findings manually.

@@ -36,8 +36,19 @@ export async function loadProject(): Promise<ProjectData | undefined> {
     if (path === project.name) return ['', note]
     return [stripProjectPrefix && path.startsWith(rootPrefix) ? path.slice(rootPrefix.length) : path, note]
   }))
+  const rebuilt = buildProject(project.name, migratedFiles, folders)
+  const savedNodes = new Map(project.nodes.map(node => [node.id, node]))
+  const nodes = rebuilt.layoutVersion === project.layoutVersion
+    ? rebuilt.nodes.map(node => {
+      const saved = savedNodes.get(node.id)
+      return saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)
+        ? { ...node, x: saved.x, y: saved.y }
+        : node
+    })
+    : rebuilt.nodes
   return {
-    ...buildProject(project.name, migratedFiles, folders),
+    ...rebuilt,
+    nodes,
     notes,
     createdAt: project.createdAt,
   }

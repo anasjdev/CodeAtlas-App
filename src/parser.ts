@@ -269,6 +269,7 @@ const errorsFrom = (content: string, path: string) => findErrorMatches(content, 
 
 const layoutNodes = (nodes: GraphNode[], edges: GraphEdge[]) => {
   const children = new Map<string, string[]>()
+  const nodesById = new Map(nodes.map(node => [node.id, node]))
   const incoming = new Map<string, number>()
   nodes.forEach(node => incoming.set(node.id, 0))
   edges.filter(edge => edge.kind === 'contains').forEach(edge => {
@@ -292,20 +293,33 @@ const layoutNodes = (nodes: GraphNode[], edges: GraphEdge[]) => {
   nodes.forEach(node => {
     if (!levels.has(node.id)) levels.set(node.id, 0)
   })
-  const columns = new Map<number, GraphNode[]>()
+  const positions = new Map<string, number>()
+  const visited = new Set<string>()
+  let nextRow = 0
+  const place = (id: string): number => {
+    if (visited.has(id)) return positions.get(id) ?? 120 + nextRow * 112
+    visited.add(id)
+    const descendants = (children.get(id) || [])
+      .map(childId => nodesById.get(childId))
+      .filter((node): node is GraphNode => Boolean(node))
+      .sort((left, right) => {
+        if (left.kind !== right.kind) return left.kind === 'folder' ? -1 : 1
+        return left.label.localeCompare(right.label)
+      })
+    const childRows = descendants.map(child => place(child.id))
+    const row = childRows.length ? (childRows[0] + childRows[childRows.length - 1]) / 2 : 120 + nextRow++ * 112
+    positions.set(id, row)
+    return row
+  }
+  const roots = nodes.filter(node => incoming.get(node.id) === 0)
+    .sort((left, right) => left.label.localeCompare(right.label))
+  roots.forEach(node => place(node.id))
   nodes.forEach(node => {
-    const level = levels.get(node.id) || 0
-    const column = columns.get(level) || []
-    column.push(node)
-    columns.set(level, column)
+    if (!visited.has(node.id)) place(node.id)
   })
-  columns.forEach(column => column.sort((a, b) => `${a.group}/${a.label}`.localeCompare(`${b.group}/${b.label}`)))
-  const rows = new Map<string, number>()
-  columns.forEach(column => column.forEach((node, row) => rows.set(node.id, row)))
   return nodes.map(node => {
     const level = levels.get(node.id) || 0
-    const row = rows.get(node.id) || 0
-    return { ...node, x: 130 + level * 300, y: 120 + row * 112 }
+    return { ...node, x: 130 + level * 300, y: positions.get(node.id) ?? 120 }
   })
 }
 
@@ -391,7 +405,7 @@ export function buildProject(name: string, files: SourceFile[], folders: string[
     seenEdges.add(key)
     return true
   })
-  return { name, files, folders: [...folderPaths], nodes: layoutNodes(nodes, dedupedEdges), edges: dedupedEdges, notes: {}, createdAt: Date.now() }
+  return { name, layoutVersion: 2, files, folders: [...folderPaths], nodes: layoutNodes(nodes, dedupedEdges), edges: dedupedEdges, notes: {}, createdAt: Date.now() }
 }
 
 export function parseFile(path: string, content: string, size = new Blob([content]).size, readable = true): SourceFile {
