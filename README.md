@@ -39,7 +39,7 @@ The left navigation includes five local analysis views:
 
 All five views analyze the currently opened project in the browser. Search results and file references open the local source preview; no project data is uploaded.
 
-The left navigation shows tool names by default. Use its pin button to keep the labels visible or unpin them for an icon-only rail. In the graph, selecting a file highlights modules it uses in blue and files that may be affected by changing or removing it in red; unrelated lines dim, and clicking the empty canvas restores the full graph. Purple shows folder containment; gray shows other local imports; dotted lines indicate a possible, inferred match. The line-color legend stays visible at the top of the graph.
+The left navigation shows tool names by default. Use its pin button to keep the labels visible or unpin them for an icon-only rail. In the graph, selecting a file highlights modules it uses in blue and files that may be affected by changing or removing it in red; unrelated lines hide, and clicking the empty canvas restores the full graph. Purple shows folder containment; gray shows other local imports; dotted lines indicate a possible, inferred match. The line-color legend stays visible at the top of the graph.
 
 The public app includes a crawlable CodeAtlas guide, focused search keywords, canonical and social metadata, SoftwareApplication structured data, a sitemap, and a robots policy. The interactive project workspace remains separate from the below-the-fold guide.
 

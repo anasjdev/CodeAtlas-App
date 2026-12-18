@@ -306,12 +306,13 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
     ]
     : []
   return <div className="graph-shell">
-    <svg ref={root} className="graph" onPointerDown={e => setDrag({ x: e.clientX, y: e.clientY })} onPointerMove={move} onPointerUp={finishPointer} onPointerCancel={cancelPointer} onClick={event => {
+    <svg ref={root} className="graph" onPointerDown={event => {
       if (event.target === event.currentTarget) {
         onSelect(null)
         setTraceTarget(null)
+        setDrag({ x: event.clientX, y: event.clientY })
       }
-    }}>
+    }} onPointerMove={move} onPointerUp={finishPointer} onPointerCancel={cancelPointer}>
       <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom})`}>
         {visibleEdges.map(edge => {
           const source = nodeById.get(edge.source), target = nodeById.get(edge.target)
@@ -377,7 +378,7 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
       <span><i className="legend-uses"/>Selected file uses</span>
       <span><i className="legend-impact"/>May be affected if changed or removed</span>
       <span><i className="legend-inferred"/>Dotted means possible match</span>
-      <span>Other lines dim when a file is selected</span>
+      <span>Other lines hide when a file is selected</span>
     </div>
     {breadcrumbs.length > 0 && <nav className="graph-breadcrumb" aria-label="Graph folder path">
       {breadcrumbs.map((crumb, index) => index === breadcrumbs.length - 1
