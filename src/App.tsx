@@ -3,7 +3,7 @@ import { AlertTriangle, Archive, Bug, Code2, Download, ExternalLink, FileJson, F
 import { GraphCanvas } from './components/GraphCanvas'
 import { Inspector } from './components/Inspector'
 import { CodeViewer } from './components/CodeViewer'
-import { buildProject, findFindingLine, readDirectory, readFileList } from './parser'
+import { buildProject, findFindingLocations, readDirectory, readFileList } from './parser'
 import { loadProject, saveProject } from './indexedDbStorage'
 import type { HealthIssue, ProjectData, SourceFile } from './types'
 
@@ -122,12 +122,10 @@ function App() {
     const output: HealthIssue[] = []
     project.nodes.filter(node => node.kind === 'file' && project.files.find(file => file.path === node.path)?.readable).forEach(node => {
       const source = project.files.find(file => file.path === node.path)
-      const errorLocation = source ? findFindingLine(source.content, 'error') : undefined
-      const securityLocation = source ? findFindingLine(source.content, 'security') : undefined
-      const todoLocation = source ? findFindingLine(source.content, 'todo') : undefined
-      if (node.errors) output.push({ type: 'error', category: 'errors', severity: 'high', label: `${node.errors} likely error pattern${node.errors > 1 ? 's' : ''}`, detail: node.path, path: node.path, ...errorLocation })
-      if (node.security.length) output.push({ type: 'security', category: 'security', severity: 'high', label: `${node.security.length} security pattern${node.security.length > 1 ? 's' : ''}`, detail: `${node.path} · ${node.security.join(', ')}`, path: node.path, ...securityLocation })
-      if (node.todos) output.push({ type: 'todo', category: 'maintenance', severity: 'low', label: `${node.todos} TODO marker${node.todos > 1 ? 's' : ''}`, detail: node.path, path: node.path, ...todoLocation })
+      const locations = source ? findFindingLocations(source.content) : undefined
+      if (node.errors) output.push({ type: 'error', category: 'errors', severity: 'high', label: `${node.errors} likely error pattern${node.errors > 1 ? 's' : ''}`, detail: node.path, path: node.path, ...locations?.error })
+      if (node.security.length) output.push({ type: 'security', category: 'security', severity: 'high', label: `${node.security.length} security pattern${node.security.length > 1 ? 's' : ''}`, detail: `${node.path} · ${node.security.join(', ')}`, path: node.path, ...locations?.security })
+      if (node.todos) output.push({ type: 'todo', category: 'maintenance', severity: 'low', label: `${node.todos} TODO marker${node.todos > 1 ? 's' : ''}`, detail: node.path, path: node.path, ...locations?.todo })
       if (node.lines > 500) output.push({ type: 'large', category: 'maintenance', severity: 'medium', label: 'Large module', detail: `${node.lines} lines`, path: node.path })
       if (!node.test && node.language !== 'css' && node.language !== 'json') output.push({ type: 'test', category: 'maintenance', severity: 'low', label: 'No test naming match', detail: node.path, path: node.path })
     })

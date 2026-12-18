@@ -21,6 +21,8 @@ Choose a project folder. CodeAtlas maps files under their parent folders and dra
 
 CodeAtlas skips `node_modules`, `.git`, `dist`, `build`, `coverage`, `.vite`, and `.next`. It analyzes readable text files locally, including code, markup, configuration, and documentation; folder-picker support may vary by browser.
 
+Health and security checks use local pattern matching for common provider keys, AWS secret keys, bearer/JWT credentials, database URLs, private keys, risky `eval`/HTML injection patterns, and insecure HTTP URLs. Credential material is redacted in finding snippets, but remains visible in the local source viewer. These heuristics can produce false positives or miss unsupported formats, so review findings manually.
+
 The app has no backend and does not upload project files.
 
 ## License

@@ -43,32 +43,93 @@ const importsFrom = (content: string) => {
   return [...matches]
 }
 
-const securityPatterns: [string, RegExp][] = [
-  ['AWS access key', /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/],
-  ['OpenAI key', /\bsk-(?!ant-)(?:proj-)?[A-Za-z0-9_-]{20,}\b/],
-  ['Anthropic key', /\bsk-ant-api\d{2}-[A-Za-z0-9_-]{93}\b/],
-  ['GitHub token', /\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82})\b/],
-  ['Google API key', /\bAIza[0-9A-Za-z_-]{35}\b/],
-  ['Stripe key', /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{24}\b/],
-  ['JWT', /\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b/],
-  ['Database URI', /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis):\/\/[^\s"'<>]+/i],
-  ['Private key', /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/],
-  ['Hardcoded secret', /\b(?:api[_-]?key|secret|token|password)\s*[:=]\s*["'][^"']{8,}["']/i],
-  ['Unsafe eval', /\beval\s*\(/],
-  ['Unsafe HTML injection', /\b(?:dangerouslySetInnerHTML|innerHTML)\b/],
-  ['Insecure HTTP URL', /\bhttp:\/\/[^\s"'<>]+/i],
+type SecurityPattern = { name: string; regex: RegExp; captureGroup?: number; redact?: boolean }
+
+const securityPatterns: SecurityPattern[] = [
+  { name: 'AWS access key', regex: /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g },
+  { name: 'AWS secret key', regex: /\b(?:aws_secret_access_key|aws_secret_key)\s*[:=]\s*["']?([A-Za-z0-9/+=]{40})(?![A-Za-z0-9/+=])["']?/gi, captureGroup: 1 },
+  { name: 'OpenAI key', regex: /\bsk-(?!ant-)(?:proj-)?[A-Za-z0-9_-]{20,}\b/g },
+  { name: 'Anthropic key', regex: /\bsk-ant-api\d{2}-[A-Za-z0-9_-]{93}\b/g },
+  { name: 'GitHub token', regex: /\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82})\b/g },
+  { name: 'Google API key', regex: /\bAIza[0-9A-Za-z_-]{35}\b/g },
+  { name: 'Stripe key', regex: /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{24}\b/g },
+  { name: 'JWT', regex: /\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b/g },
+  { name: 'Bearer token', regex: /\bBearer\s+([A-Za-z0-9._~+/-]+=*)/gi, captureGroup: 1 },
+  { name: 'Database URI', regex: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis):\/\/[^\s"'<>]+/gi },
+  { name: 'Private key', regex: /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/g },
+  { name: 'Hardcoded secret', regex: /\b(?:api[_-]?key|secret|token|password)\s*[:=]\s*["']([^"']{8,})["']/gi, captureGroup: 1 },
+  { name: 'Unsafe eval', regex: /\beval\s*\(/g, redact: false },
+  { name: 'Unsafe HTML injection', regex: /\b(?:dangerouslySetInnerHTML|innerHTML)\b/g, redact: false },
+  { name: 'Insecure HTTP URL', regex: /\bhttp:\/\/[^\s"'<>]+/gi },
 ]
 
-const securityFrom = (content: string) => securityPatterns.filter(([, pattern]) => pattern.test(content)).map(([name]) => name)
+type SecurityMatch = { name: string; start: number; end: number; redact: boolean }
+
+function findSecurityMatches(content: string): SecurityMatch[] {
+  const found: SecurityMatch[] = []
+  for (const { name, regex, captureGroup, redact = true } of securityPatterns) {
+    regex.lastIndex = 0
+    let match: RegExpExecArray | null
+    while ((match = regex.exec(content))) {
+      const value = captureGroup ? match[captureGroup] : match[0]
+      const valueOffset = captureGroup ? match[0].indexOf(value) : 0
+      found.push({ name, start: match.index + valueOffset, end: match.index + valueOffset + value.length, redact })
+      if (match[0].length === 0) regex.lastIndex += 1
+    }
+  }
+  return found
+}
+
+function maskSensitiveSnippet(content: string, start: number, end: number, securityMatches: SecurityMatch[]) {
+  const spans = securityMatches
+    .filter(match => match.redact && match.start < end && match.end > start)
+    .map(match => [Math.max(start, match.start), Math.min(end, match.end)] as const)
+    .sort((left, right) => left[0] - right[0])
+  let output = ''
+  let cursor = start
+  for (const [spanStart, spanEnd] of spans) {
+    if (spanStart < cursor) {
+      if (spanEnd > cursor) cursor = spanEnd
+      continue
+    }
+    output += content.slice(cursor, spanStart) + '[REDACTED]'
+    cursor = spanEnd
+  }
+  return output + content.slice(cursor, end)
+}
+
+export function findFindingLocations(content: string) {
+  const lines = content.split(/\r?\n/)
+  const securityMatches = findSecurityMatches(content)
+  const lineStarts = [0]
+  for (let index = 0; index < content.length; index += 1) {
+    if (content[index] === '\n') lineStarts.push(index + 1)
+  }
+  const atOffset = (offset: number | undefined) => {
+    if (offset === undefined) return undefined
+    const nextLine = lineStarts.findIndex(start => start > offset)
+    const index = nextLine < 0 ? lineStarts.length - 1 : nextLine - 1
+    const start = lineStarts[index]
+    const newline = content.indexOf('\n', start)
+    const end = newline < 0 ? content.length : newline
+    return { line: index + 1, snippet: maskSensitiveSnippet(content, start, end, securityMatches).trim() }
+  }
+  const lineOffset = (index: number) => index < 0 ? undefined : lineStarts[index]
+  const errorIndex = lines.findIndex(line => /console\.error\s*\(|throw\s+new\s+Error\s*\(|catch\s*\([^)]*\)\s*\{\s*\}/.test(line))
+  const todoIndex = lines.findIndex(line => /TODO|FIXME/i.test(line))
+  const firstSecurityOffset = securityMatches.reduce<number | undefined>(
+    (first, match) => first === undefined || match.start < first ? match.start : first,
+    undefined,
+  )
+  return {
+    error: atOffset(lineOffset(errorIndex)),
+    security: atOffset(firstSecurityOffset),
+    todo: atOffset(lineOffset(todoIndex)),
+  }
+}
 
 export function findFindingLine(content: string, type: 'error' | 'security' | 'todo') {
-  const lines = content.split(/\r?\n/)
-  const index = lines.findIndex(line => {
-    if (type === 'error') return /console\.error\s*\(|throw\s+new\s+Error\s*\(|catch\s*\([^)]*\)\s*\{\s*\}/.test(line)
-    if (type === 'security') return securityPatterns.some(([, pattern]) => pattern.test(line))
-    return /TODO|FIXME/i.test(line)
-  })
-  return index < 0 ? undefined : { line: index + 1, snippet: lines[index].trim() }
+  return findFindingLocations(content)[type]
 }
 
 const errorsFrom = (content: string) => (
@@ -197,6 +258,7 @@ export function buildProject(name: string, files: SourceFile[]): ProjectData {
 export function parseFile(path: string, content: string, size = new Blob([content]).size, readable = true): SourceFile {
   const cleanPath = normalize(path)
   const name = cleanPath.split('/').pop() || cleanPath
+  const securityMatches = readable ? findSecurityMatches(content) : []
   return {
     path: cleanPath,
     name,
@@ -208,7 +270,7 @@ export function parseFile(path: string, content: string, size = new Blob([conten
     imports: readable && sourceExtensions.test(name) ? importsFrom(content) : [],
     todos: (content.match(/TODO|FIXME/gi) || []).length,
     test: /(?:^|\/)(?:__tests__|tests?)(?:\/|$)|(?:\.test|\.spec)\.[^.]+$/i.test(cleanPath),
-    security: readable ? securityFrom(content) : [],
+    security: [...new Set(securityMatches.map(match => match.name))],
     errors: readable ? errorsFrom(content) : 0,
   }
 }
