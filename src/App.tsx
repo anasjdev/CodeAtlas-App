@@ -344,7 +344,7 @@ function App() {
         <h3>Review code health locally</h3>
         <p>Run a lightweight local code health review for common suspicious code patterns, security-sensitive patterns, TODO markers, large modules, and test naming gaps. Click available findings to inspect the source and jump to a relevant line. These pattern checks are informational—not a replacement for a full security audit, static-analysis suite, or project tests.</p>
         <h3>Keep source code private in your browser</h3>
-        <p>CodeAtlas analyzes the selected project on your device. It does not require an account or upload project files. Save architecture notes with modules, export a portable project backup or report, and return to the local project map when you need a code architecture overview.</p>
+        <p>CodeAtlas analyzes selected project files in your browser and saves project data locally so you can reopen it. It does not send project contents to an Anas Interactive server. Core workflows are tested, though that cannot guarantee error-free or secure operation in every situation. Save architecture notes with modules, export a portable project backup or report, and return to the local project map when you need a code architecture overview.</p>
         <h3>Who is CodeAtlas for?</h3>
         <p>Use it as a codebase explorer, source-code dependency visualizer, repository structure map, or private code review companion when joining an unfamiliar project, planning a refactor, tracing file relationships, or documenting architecture. It works best with readable source files supported by the browser-based scanner.</p>
       </div>

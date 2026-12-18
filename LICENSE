@@ -13,6 +13,15 @@ Permission is not granted by viewing, downloading, cloning, or accessing
 the repository. Any permission must be explicit, written, and granted by
 Anas Interactive.
 
+PRIVACY AND TESTING NOTICE
+
+CodeAtlas analyzes selected project files in your browser and saves the
+project locally in your browser storage so you can reopen it. It does not
+send selected project contents to an Anas Interactive server. Core
+workflows have been tested, but testing does not guarantee that the
+software is error-free or secure for every use. The website host may
+process ordinary connection information when you visit the site.
+
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. USE OF THE SOFTWARE

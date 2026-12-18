@@ -27,7 +27,7 @@ Health and security checks use local pattern matching for empty `catch` blocks, 
 
 The public app includes a crawlable CodeAtlas guide, focused search keywords, canonical and social metadata, SoftwareApplication structured data, a sitemap, and a robots policy. The interactive project workspace remains separate from the below-the-fold guide.
 
-The app has no backend and does not upload project files.
+The app has no backend and does not upload project files. It analyzes files in the browser and saves project data in browser storage for reopening. Core workflows are tested, but testing cannot guarantee the software is error-free or secure for every use. The website host may process ordinary connection information when a visitor loads the app.
 
 ## License
 
