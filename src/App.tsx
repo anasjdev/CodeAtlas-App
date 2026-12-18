@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Archive, Bug, Code2, Download, ExternalLink, FileJson, FolderOpen, LockKeyhole, Menu, Network, Search, ShieldCheck, StickyNote, Trash2, Wrench, X } from 'lucide-react'
+import { AlertTriangle, Archive, Bug, CircleHelp, Code2, Download, ExternalLink, FileJson, FolderOpen, LockKeyhole, Menu, Network, Search, ShieldCheck, StickyNote, Trash2, Wrench, X } from 'lucide-react'
 import { GraphCanvas } from './components/GraphCanvas'
 import { Inspector } from './components/Inspector'
 import { CodeViewer } from './components/CodeViewer'
+import { OnboardingGuide } from './components/OnboardingGuide'
 import { buildProject, findFindingLocations, readDirectory, readFileList } from './parser'
 import { loadProject, saveProject } from './indexedDbStorage'
 import type { HealthIssue, ProjectData, SourceFile } from './types'
+
+const ONBOARDING_SEEN_KEY = 'codeatlas:basics-onboarding-seen'
 
 const download = (name: string, content: string, type: string) => {
   const url = URL.createObjectURL(new Blob([content], { type }))
@@ -31,6 +34,7 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [view, setView] = useState<'graph' | 'health' | 'notes'>('graph')
+  const [guideOpen, setGuideOpen] = useState(false)
   const [healthFilter, setHealthFilter] = useState<'all' | 'errors' | 'security' | 'maintenance'>('all')
   const [openFile, setOpenFile] = useState<string | null>(null)
   const [openLine, setOpenLine] = useState<number | null>(null)
@@ -42,7 +46,13 @@ function App() {
 
   useEffect(() => {
     loadProject().then(saved => {
-      if (saved) setProject(saved)
+      if (saved) {
+        setProject(saved)
+        if (localStorage.getItem(ONBOARDING_SEEN_KEY) !== 'true') {
+          setGuideOpen(true)
+          if (window.innerWidth <= 820) setMobileNav(true)
+        }
+      }
     }).catch(() => setError('The saved project could not be opened.'))
   }, [])
 
@@ -71,6 +81,10 @@ function App() {
       setOpenFile(null)
       setOpenLine(null)
       setView('graph')
+      if (localStorage.getItem(ONBOARDING_SEEN_KEY) !== 'true') {
+        setGuideOpen(true)
+        if (window.innerWidth <= 820) setMobileNav(true)
+      }
     } finally {
       setLoading(false)
     }
@@ -251,13 +265,30 @@ function App() {
     setMobileNav(false)
   }
 
+  const openGuide = () => {
+    if (project) {
+      setView('graph')
+      setOpenFile(null)
+      setOpenLine(null)
+      if (window.innerWidth <= 820) setMobileNav(true)
+    }
+    setGuideOpen(true)
+  }
+
+  const closeGuide = () => {
+    setGuideOpen(false)
+    setMobileNav(false)
+    if (project) localStorage.setItem(ONBOARDING_SEEN_KEY, 'true')
+  }
+
   return <div className="codeatlas">
     <header className="topbar">
       <button className="mobile-menu" onClick={() => setMobileNav(!mobileNav)}><Menu size={18}/></button>
       <div className="wordmark"><span><Network size={18}/></span><strong>CodeAtlas</strong><small>LOCAL ARCHITECTURE</small></div>
       <div className="top-actions">
         <button onClick={openDirectory} disabled={loading}><FolderOpen size={15}/>{loading ? 'Reading…' : project ? 'Open another folder' : 'Open folder'}</button>
-        <button onClick={exportJson}><FileJson size={15}/>JSON</button>
+        <button type="button" aria-label="Open onboarding guide" onClick={openGuide}><CircleHelp size={15}/>Guide</button>
+        <button onClick={exportJson} aria-label="Export JSON backup"><FileJson size={15}/>JSON</button>
         <button onClick={exportMarkdown}><Download size={15}/>Markdown</button>
         <button onClick={exportHtml}><Archive size={15}/>Export</button>
       </div>
@@ -301,6 +332,7 @@ function App() {
         {view === 'notes' && <div className="notes-view"><h2>Architecture notes</h2><p>Decision records and implementation context attached to modules.</p>{Object.entries(project.notes).filter(([,note]) => note).map(([path,note]) => <article className="note-card" key={path}><button type="button" className="note-card-open" onClick={() => { const target = project.nodes.find(node => node.path === path); const targetId = target?.id || (path === '' ? 'folder:' : null); setFolderScope(null); if (targetId) focusGraphNode(targetId); setQuery(''); setOpenFile(null); setOpenLine(null); setView('graph') }}><code>{path || project.name}</code><span>{note}</span></button><button type="button" className="note-card-delete" onClick={() => deleteNote(path)} aria-label={`Delete note for ${path || project.name}`} title="Delete note"><Trash2 size={14}/></button></article>)}{Object.values(project.notes).every(note => !note) && <div className="empty-notes"><StickyNote size={24}/><span>Select a module in the graph and add its first architecture note.</span></div>}</div>}
       </section>}
       {openSourceFile && <CodeViewer file={openSourceFile} line={openLine} onClose={() => { setOpenFile(null); setOpenLine(null) }}/>}
+      {guideOpen && <OnboardingGuide projectReady={!!project} onClose={closeGuide}/>}
     </main>
     <section className="seo-guide" aria-labelledby="seo-guide-title">
       <div>

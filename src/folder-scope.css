@@ -3,6 +3,10 @@
   flex: 0 0 310px;
 }
 
+.graph-shell {
+  overscroll-behavior: contain;
+}
+
 .graph-breadcrumb {
   position: absolute;
   top: 14px;

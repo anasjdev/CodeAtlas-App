@@ -37,6 +37,16 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
   const autoFitVersion = useRef<string | null>(null)
   const handledFocusRevision = useRef<number>(-1)
   const root = useRef<SVGSVGElement>(null)
+  useEffect(() => {
+    const shell = root.current?.parentElement
+    if (!shell) return
+    const zoomWithWheel = (event: WheelEvent) => {
+      event.preventDefault()
+      setZoom(value => Math.max(0.08, Math.min(2.2, value - event.deltaY * 0.001)))
+    }
+    shell.addEventListener('wheel', zoomWithWheel, { passive: false })
+    return () => shell.removeEventListener('wheel', zoomWithWheel)
+  }, [])
   const scopedIds = useMemo(() => {
     if (!folderScope) return null
     const children = new Map<string, string[]>()
@@ -196,12 +206,8 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
       })),
     ]
     : []
-  const wheel = (event: React.WheelEvent) => {
-    event.preventDefault()
-    setZoom(value => Math.max(0.08, Math.min(2.2, value - event.deltaY * 0.001)))
-  }
   return <div className="graph-shell">
-    <svg ref={root} className="graph" onPointerDown={e => setDrag({ x: e.clientX, y: e.clientY })} onPointerMove={move} onPointerUp={finishPointer} onPointerCancel={cancelPointer} onWheel={wheel}>
+    <svg ref={root} className="graph" onPointerDown={e => setDrag({ x: e.clientX, y: e.clientY })} onPointerMove={move} onPointerUp={finishPointer} onPointerCancel={cancelPointer}>
       <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom})`}>
         {project.edges.map(edge => {
           if (!visibleIds.has(edge.source) || !visibleIds.has(edge.target)) return null
