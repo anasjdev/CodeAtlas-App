@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Filter, GitBranch, Maximize2, Minus, Plus, RotateCcw } from 'lucide-react'
+import { Filter, GitBranch, Maximize2, Minus, Plus, RotateCcw, X } from 'lucide-react'
 import { getDependencyReachability } from '../developerAnalysis'
 import type { ProjectData } from '../types'
 
@@ -308,8 +308,6 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
   return <div className="graph-shell">
     <svg ref={root} className="graph" onPointerDown={event => {
       if (event.target === event.currentTarget) {
-        onSelect(null)
-        setTraceTarget(null)
         setDrag({ x: event.clientX, y: event.clientY })
       }
     }} onPointerMove={move} onPointerUp={finishPointer} onPointerCancel={cancelPointer}>
@@ -388,6 +386,7 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
     <div className={`graph-tools ${breadcrumbs.length ? 'with-breadcrumb' : ''}`} role="toolbar" aria-label="Graph tools">
       <button type="button" className={showDependencies ? 'active' : ''} aria-pressed={showDependencies} title={showDependencies ? 'Hide dependency arrows' : 'Show dependency arrows'} onClick={() => setShowDependencies(value => !value)}><GitBranch size={13}/>Dependencies</button>
       <button type="button" className={findingsOnly ? 'active' : ''} aria-pressed={findingsOnly} disabled={!findingNodes.length} title={findingNodes.length ? 'Show only files with security, code-pattern, or TODO findings' : 'No code health findings in this project or folder'} onClick={() => { const next = !findingsOnly; setFindingsOnly(next); if (next) { setTraceTarget(null); const focus = findingNodes.find(node => node.id === selected)?.id || findingNodes.find(node => node.kind === 'file')?.id; fitGraph(focus, findingNodes) } }}><Filter size={13}/>Findings</button>
+      {selectedRelationships && <button type="button" title="Clear selection and show all lines" aria-label="Clear selection and show all lines" onClick={() => { onSelect(null); setTraceTarget(null) }}><X size={13}/>Clear selection</button>}
       <button type="button" className={isTracingDependencies ? 'active' : ''} aria-pressed={isTracingDependencies} disabled={!canTraceDependencies || findingsOnly} title={findingsOnly ? 'Clear the Findings filter before tracing dependencies' : canTraceDependencies ? 'Show this file, everything it uses, and all files that may depend on it' : 'Select a file that has dependency connections'} onClick={() => { const next = !isTracingDependencies; setTraceTarget(next ? selectedTraceTarget : null); if (next) { setShowDependencies(true); fitGraph(selected || undefined, dependencyTrace) } }}><Maximize2 size={13}/>{isTracingDependencies ? 'Show all' : 'Trace selected'}</button>
     </div>
     {largeProject && <div className="graph-scale-hint">Large graph · search to jump to a file, then pan to explore</div>}
