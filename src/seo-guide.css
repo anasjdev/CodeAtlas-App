@@ -1,0 +1,30 @@
+.seo-guide > div {
+  max-width: 980px;
+}
+
+.seo-guide h2 {
+  max-width: 760px;
+  line-height: 1.2;
+}
+
+.seo-guide h3 {
+  margin: 28px 0 8px;
+  color: #d4d4d8;
+  font-size: 15px;
+  letter-spacing: -.01em;
+}
+
+.seo-guide p {
+  max-width: 850px;
+  color: #a1a1aa;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.seo-guide p code {
+  border: 1px solid #303036;
+  border-radius: 4px;
+  padding: 1px 4px;
+  color: #c4b5fd;
+  font: 10px JetBrains Mono, monospace;
+}

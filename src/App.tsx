@@ -337,14 +337,16 @@ function App() {
     <section className="seo-guide" aria-labelledby="seo-guide-title">
       <div>
         <span className="eyebrow">CODEBASE VISUALIZATION</span>
-        <h2 id="seo-guide-title">See how your project fits together.</h2>
-        <details>
-          <summary>Explore CodeAtlas, a local code architecture and dependency graph tool</summary>
-          <p>CodeAtlas is a free, private codebase visualization tool for developers. Map project folders and source files as parent-to-child nodes, follow module dependencies, and search repeated filenames by their full paths.</p>
-          <h3>Understand code structure without uploading your repository</h3>
-          <p>Open a project locally to explore its repository structure, review common security patterns, find TODOs and likely errors, identify test gaps, and keep architecture notes beside the relevant files. Your code stays in the browser; CodeAtlas does not require an account or send project files to a server.</p>
-          <p>Use CodeAtlas as a visual codebase explorer, source-code dependency graph, local code architecture map, and lightweight code health review for web projects and other readable source files.</p>
-        </details>
+        <h2 id="seo-guide-title">A private codebase map and dependency graph</h2>
+        <p>CodeAtlas is a free, browser-based codebase visualization tool for developers who want to understand how a project is organized. Turn a repository’s folders and source files into an interactive architecture map, trace module dependencies, and search full file paths—including projects with many files named <code>index.html</code>.</p>
+        <h3>Visualize repository structure and module dependencies</h3>
+        <p>Explore parent folders and their child files in a navigable project graph. Drag nodes to organize the map, zoom and pan across large codebases, or open a folder to focus on its subtree. Search by filename, folder, or path, then inspect a module or browse the Project files tree.</p>
+        <h3>Review code health locally</h3>
+        <p>Run a lightweight local code health review for common suspicious code patterns, security-sensitive patterns, TODO markers, large modules, and test naming gaps. Click available findings to inspect the source and jump to a relevant line. These pattern checks are informational—not a replacement for a full security audit, static-analysis suite, or project tests.</p>
+        <h3>Keep source code private in your browser</h3>
+        <p>CodeAtlas analyzes the selected project on your device. It does not require an account or upload project files. Save architecture notes with modules, export a portable project backup or report, and return to the local project map when you need a code architecture overview.</p>
+        <h3>Who is CodeAtlas for?</h3>
+        <p>Use it as a codebase explorer, source-code dependency visualizer, repository structure map, or private code review companion when joining an unfamiliar project, planning a refactor, tracing file relationships, or documenting architecture. It works best with readable source files supported by the browser-based scanner.</p>
       </div>
     </section>
     <footer><span><ShieldCheck size={13}/>Your project stays on this device</span><a href="https://anasjdev.github.io/MY_SKILLS/" target="_blank" rel="noopener noreferrer"><ExternalLink size={13}/>Built by Anas Interactive</a></footer>
