@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { AlertTriangle, Bug, CheckCircle2, ChevronDown, ChevronRight, FileCode2, Folder, FolderOpen, LockKeyhole, StickyNote, Trash2 } from 'lucide-react'
 import type { GraphNode, ProjectData } from '../types'
 
@@ -8,13 +8,18 @@ type Props = {
   onNote: (path: string, value: string) => void
   onDeleteNote: (path: string) => void
   onOpen: (path: string, finding?: 'error' | 'security' | 'todo') => void
+  onOpenFolder: (id: string) => void
   onFocus: (id: string) => void
 }
 
-type ProjectFilesProps = Pick<Props, 'project' | 'onOpen' | 'onFocus'> & { selected: string | null }
+type ProjectFilesProps = Pick<Props, 'project' | 'onOpen' | 'onOpenFolder' | 'onFocus'> & { selected: string | null }
 
-function ProjectFiles({ project, selected, onOpen, onFocus }: ProjectFilesProps) {
+function ProjectFiles({ project, selected, onOpen, onOpenFolder, onFocus }: ProjectFilesProps) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(['folder:']))
+  const expansionTimer = useRef<number | null>(null)
+  useEffect(() => () => {
+    if (expansionTimer.current !== null) window.clearTimeout(expansionTimer.current)
+  }, [])
   const children = useMemo(() => {
     const nodes = new Map(project.nodes.map(node => [node.id, node]))
     const result = new Map<string, GraphNode[]>()
@@ -43,22 +48,36 @@ function ProjectFiles({ project, selected, onOpen, onFocus }: ProjectFilesProps)
         type="button"
         className={`project-tree-row ${selected === node.id ? 'selected' : ''}`}
         style={{ paddingLeft: `${8 + depth * 14}px` }}
-        title={node.path || project.name}
+        title={`${node.path || project.name}${isFolder ? ' — double-click to open in graph' : ''}`}
         aria-current={selected === node.id ? 'true' : undefined}
         aria-expanded={isFolder ? isExpanded : undefined}
-        onClick={() => {
+        onClick={event => {
           if (isFolder) {
             onFocus(node.id)
-            if (childNodes.length) {
-              setExpanded(current => {
-                const next = new Set(current)
-                if (next.has(node.id)) next.delete(node.id)
-                else next.add(node.id)
-                return next
-              })
+            if (childNodes.length && event.detail === 1) {
+              if (expansionTimer.current !== null) window.clearTimeout(expansionTimer.current)
+              expansionTimer.current = window.setTimeout(() => {
+                setExpanded(current => {
+                  const next = new Set(current)
+                  if (next.has(node.id)) next.delete(node.id)
+                  else next.add(node.id)
+                  return next
+                })
+                expansionTimer.current = null
+              }, 220)
+            } else if (event.detail > 1 && expansionTimer.current !== null) {
+              window.clearTimeout(expansionTimer.current)
+              expansionTimer.current = null
             }
           } else {
             onOpen(node.path)
+          }
+        }}
+        onDoubleClick={() => {
+          if (isFolder) {
+            if (expansionTimer.current !== null) window.clearTimeout(expansionTimer.current)
+            expansionTimer.current = null
+            onOpenFolder(node.id)
           }
         }}
       >
@@ -79,7 +98,7 @@ function ProjectFiles({ project, selected, onOpen, onFocus }: ProjectFilesProps)
   </div>
 }
 
-export function Inspector({ project, node, onNote, onDeleteNote, onOpen, onFocus }: Props) {
+export function Inspector({ project, node, onNote, onDeleteNote, onOpen, onOpenFolder, onFocus }: Props) {
   const savedNote = node ? project.notes[node.path] || '' : ''
   const [activeTab, setActiveTab] = useState<'module' | 'files'>('module')
   const draftKey = `${project.createdAt}:${node?.id || ''}`
@@ -112,17 +131,23 @@ export function Inspector({ project, node, onNote, onDeleteNote, onOpen, onFocus
       <button type="button" role="tab" aria-selected={activeTab === 'module'} className={activeTab === 'module' ? 'active' : ''} onClick={() => setActiveTab('module')}>Module</button>
       <button type="button" role="tab" aria-selected={activeTab === 'files'} className={activeTab === 'files' ? 'active' : ''} onClick={() => setActiveTab('files')}>Project files</button>
     </div>
-    {activeTab === 'files' ? <ProjectFiles key={project.createdAt} project={project} selected={node?.id || null} onOpen={onOpen} onFocus={onFocus}/> : !node
+    {activeTab === 'files' ? <ProjectFiles key={project.createdAt} project={project} selected={node?.id || null} onOpen={onOpen} onOpenFolder={onOpenFolder} onFocus={onFocus}/> : !node
       ? <div className="empty-inspector"><FileCode2 size={22}/><strong>Select a module</strong><span>Choose a node in the graph or browse your project files.</span></div>
       : <>
         <div className="inspector-head"><span className={`language-dot ${node.kind === 'folder' ? 'folder-dot' : `lang-${node.language}`}`}/><small>{node.kind === 'folder' ? 'Folder' : node.language}</small></div>
         <h2>{node.label}</h2><code>{node.path}</code>
         <div className="metric-row"><div><strong>{node.kind === 'folder' ? childCount : node.lines}</strong><span>{node.kind === 'folder' ? 'children' : 'lines'}</span></div><div><strong>{incoming}</strong><span>incoming</span></div><div><strong>{outgoing}</strong><span>outgoing</span></div></div>
         {node.kind === 'file' && <div className="health-list">
-          <button type="button" className={node.errors ? 'status-warning' : 'status-good'} aria-label={`Open code-pattern finding in ${node.path}`} onClick={() => onOpen(node.path, 'error')}>{node.errors ? <Bug size={15}/> : <CheckCircle2 size={15}/>}<span>{node.errors ? `${node.errors} suspicious code pattern${node.errors > 1 ? 's' : ''}` : 'No suspicious code patterns'}</span></button>
-          <button type="button" className={node.security.length ? 'status-error' : 'status-good'} aria-label={`Open security finding in ${node.path}`} onClick={() => onOpen(node.path, 'security')}>{node.security.length ? <LockKeyhole size={15}/> : <CheckCircle2 size={15}/>}<span>{node.security.length ? `${node.security.length} security pattern${node.security.length > 1 ? 's' : ''}` : 'No security patterns'}</span></button>
-          <button type="button" className={node.todos ? 'status-warning' : 'status-good'} aria-label={`Open TODO finding in ${node.path}`} onClick={() => onOpen(node.path, 'todo')}>{node.todos ? <AlertTriangle size={15}/> : <CheckCircle2 size={15}/>}<span>{node.todos ? `${node.todos} TODO marker${node.todos > 1 ? 's' : ''}` : 'No TODO markers'}</span></button>
-          <button type="button" className={node.test ? 'status-good' : 'status-warning'} aria-label={`Open source for test status in ${node.path}`} onClick={() => onOpen(node.path)}>{node.test ? <CheckCircle2 size={15}/> : <AlertTriangle size={15}/>}<span>{node.test ? 'Test file' : 'No test naming match'}</span></button>
+          {node.errors
+            ? <button type="button" className="status-warning" aria-label={`Open code-pattern finding in ${node.path}`} onClick={() => onOpen(node.path, 'error')}><Bug size={15}/><span>{node.errors} suspicious code pattern{node.errors > 1 ? 's' : ''}</span></button>
+            : <div className="status-good"><CheckCircle2 size={15}/><span>No suspicious code patterns</span></div>}
+          {node.security.length
+            ? <button type="button" className="status-error" aria-label={`Open security finding in ${node.path}`} onClick={() => onOpen(node.path, 'security')}><LockKeyhole size={15}/><span>{node.security.length} security pattern{node.security.length > 1 ? 's' : ''}</span></button>
+            : <div className="status-good"><CheckCircle2 size={15}/><span>No security patterns</span></div>}
+          {node.todos
+            ? <button type="button" className="status-warning" aria-label={`Open TODO finding in ${node.path}`} onClick={() => onOpen(node.path, 'todo')}><AlertTriangle size={15}/><span>{node.todos} TODO marker{node.todos > 1 ? 's' : ''}</span></button>
+            : <div className="status-good"><CheckCircle2 size={15}/><span>No TODO markers</span></div>}
+          <div className={node.test ? 'status-good' : 'status-warning'}>{node.test ? <CheckCircle2 size={15}/> : <AlertTriangle size={15}/>}<span>{node.test ? 'Test file' : 'No test naming match'}</span></div>
         </div>}
         <label className="note-label" htmlFor="architecture-note"><StickyNote size={14}/>{node.kind === 'folder' ? 'Folder note' : 'Architecture note'}</label>
         <textarea id="architecture-note" className="architecture-note" value={draft} onChange={event => setDraftState({ key: draftKey, value: event.target.value, isSaved: false })} onKeyDown={handleNoteKeyDown} placeholder="Document intent, constraints, or follow-up work…"/>

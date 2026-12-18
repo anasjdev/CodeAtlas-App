@@ -36,6 +36,7 @@ function App() {
   const [openLine, setOpenLine] = useState<number | null>(null)
   const [mobileNav, setMobileNav] = useState(false)
   const [focusRequest, setFocusRequest] = useState<{ id: string; revision: number } | null>(null)
+  const [folderScope, setFolderScope] = useState<string | null>(null)
   const focusRevision = useRef(0)
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -65,6 +66,7 @@ function App() {
       setProject(buildProject(name, files, folders))
       setSelected(null)
       setFocusRequest(null)
+      setFolderScope(null)
       setQuery('')
       setOpenFile(null)
       setOpenLine(null)
@@ -211,6 +213,17 @@ function App() {
     setFocusRequest({ id, revision: ++focusRevision.current })
   }
 
+  const changeGraphFolder = (id: string | null) => {
+    setFolderScope(id === 'folder:' ? null : id)
+    setSelected(id || 'folder:')
+    setFocusRequest(null)
+    setQuery('')
+    setOpenFile(null)
+    setOpenLine(null)
+  }
+
+  const openGraphFolder = (id: string) => changeGraphFolder(id)
+
   const openGraphFile = (path: string) => {
     focusGraphNode(path)
     setOpenFile(path)
@@ -219,6 +232,8 @@ function App() {
 
   const openInspectorSource = (path: string, finding?: 'error' | 'security' | 'todo') => {
     const source = project?.files.find(file => file.path === path)
+    const scopedPath = project?.nodes.find(node => node.id === folderScope)?.path
+    if (scopedPath && !path.startsWith(`${scopedPath}/`)) setFolderScope(null)
     const location = finding && source ? findFindingLocations(source.content, source.path)[finding] : undefined
     focusGraphNode(path)
     setOpenFile(path)
@@ -271,7 +286,7 @@ function App() {
           <div className="project-stats"><span><strong>{project.nodes.filter(node => node.kind === 'file').length}</strong>files</span><span><strong>{Math.max(0, project.nodes.filter(node => node.kind === 'folder').length - 1)}</strong>folders</span><span><strong>{project.edges.filter(edge => edge.kind === 'dependency').length}</strong>dependencies</span><span><strong>{issues.length}</strong>findings</span></div>
           <label className="search"><Search size={14}/><input aria-label="Search modules and file paths" value={query} onChange={e => setQuery(e.target.value)} placeholder="Find index.html or a file…"/>{query && <span className="search-count">{searchMatches.length} match{searchMatches.length === 1 ? '' : 'es'}</span>}<button className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}><X size={13}/></button></label>
         </div>
-        {view === 'graph' && <div className="workspace-body"><GraphCanvas project={project} selected={selected} onSelect={setSelected} onOpen={openGraphFile} onMoveNode={moveGraphNode} focusRequest={focusRequest} query={query}/><Inspector project={project} node={selectedNode} onNote={updateNote} onDeleteNote={deleteNote} onOpen={openInspectorSource} onFocus={focusGraphNode}/></div>}
+        {view === 'graph' && <div className="workspace-body"><GraphCanvas project={project} selected={selected} onSelect={setSelected} onOpen={openGraphFile} onOpenFolder={openGraphFolder} onScopeChange={changeGraphFolder} onMoveNode={moveGraphNode} focusRequest={focusRequest} folderScope={folderScope} query={query}/><Inspector project={project} node={selectedNode} onNote={updateNote} onDeleteNote={deleteNote} onOpen={openInspectorSource} onOpenFolder={openGraphFolder} onFocus={focusGraphNode}/></div>}
         {view === 'health' && <div className="health-view">
           <div className="health-summary"><ShieldCheck size={28}/><h2>Health & Security</h2><p>{issues.length === 0 ? 'No automated findings.' : `${issues.length} findings worth reviewing.`}</p></div>
           <div className="health-tabs">
@@ -283,7 +298,7 @@ function App() {
           <div className="issue-grid">{visibleIssues.map((issue,index) => <button key={`${issue.path}-${index}`} className={`severity-${issue.severity}`} title={issue.snippet || issue.detail} onClick={() => { setSelected(issue.path || null); setOpenFile(issue.path || null); setOpenLine(issue.line || null) }}><AlertTriangle size={15}/><div className="issue-copy"><strong>{issue.label}</strong><span>{issue.detail}</span>{issue.line && <code>Line {issue.line}: {issue.snippet}</code>}</div></button>)}</div>
           {visibleIssues.length === 0 && <div className="empty-notes"><ShieldCheck size={24}/><span>No findings in this category.</span></div>}
         </div>}
-        {view === 'notes' && <div className="notes-view"><h2>Architecture notes</h2><p>Decision records and implementation context attached to modules.</p>{Object.entries(project.notes).filter(([,note]) => note).map(([path,note]) => <article className="note-card" key={path}><button type="button" className="note-card-open" onClick={() => { const target = project.nodes.find(node => node.path === path); const targetId = target?.id || (path === '' ? 'folder:' : null); if (targetId) focusGraphNode(targetId); setQuery(''); setOpenFile(null); setOpenLine(null); setView('graph') }}><code>{path || project.name}</code><span>{note}</span></button><button type="button" className="note-card-delete" onClick={() => deleteNote(path)} aria-label={`Delete note for ${path || project.name}`} title="Delete note"><Trash2 size={14}/></button></article>)}{Object.values(project.notes).every(note => !note) && <div className="empty-notes"><StickyNote size={24}/><span>Select a module in the graph and add its first architecture note.</span></div>}</div>}
+        {view === 'notes' && <div className="notes-view"><h2>Architecture notes</h2><p>Decision records and implementation context attached to modules.</p>{Object.entries(project.notes).filter(([,note]) => note).map(([path,note]) => <article className="note-card" key={path}><button type="button" className="note-card-open" onClick={() => { const target = project.nodes.find(node => node.path === path); const targetId = target?.id || (path === '' ? 'folder:' : null); setFolderScope(null); if (targetId) focusGraphNode(targetId); setQuery(''); setOpenFile(null); setOpenLine(null); setView('graph') }}><code>{path || project.name}</code><span>{note}</span></button><button type="button" className="note-card-delete" onClick={() => deleteNote(path)} aria-label={`Delete note for ${path || project.name}`} title="Delete note"><Trash2 size={14}/></button></article>)}{Object.values(project.notes).every(note => !note) && <div className="empty-notes"><StickyNote size={24}/><span>Select a module in the graph and add its first architecture note.</span></div>}</div>}
       </section>}
       {openSourceFile && <CodeViewer file={openSourceFile} line={openLine} onClose={() => { setOpenFile(null); setOpenLine(null) }}/>}
     </main>

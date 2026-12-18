@@ -7,8 +7,11 @@ type Props = {
   selected: string | null
   onSelect: (id: string) => void
   onOpen: (id: string) => void
+  onOpenFolder: (id: string) => void
+  onScopeChange: (id: string | null) => void
   onMoveNode: (id: string, x: number, y: number) => void
   focusRequest: { id: string; revision: number } | null
+  folderScope: string | null
   query: string
 }
 
@@ -24,17 +27,40 @@ type NodeDrag = {
   moved: boolean
 }
 
-export function GraphCanvas({ project, selected, onSelect, onOpen, onMoveNode, focusRequest, query }: Props) {
+export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder, onScopeChange, onMoveNode, focusRequest, folderScope, query }: Props) {
   const [zoom, setZoom] = useState(0.72)
   const [pan, setPan] = useState({ x: 30, y: 25 })
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null)
   const [movingNode, setMovingNode] = useState<{ id: string; x: number; y: number } | null>(null)
   const nodeDrag = useRef<NodeDrag | null>(null)
-  const autoFitVersion = useRef<number | null>(null)
+  const lastFolderPress = useRef<{ id: string; time: number } | null>(null)
+  const autoFitVersion = useRef<string | null>(null)
   const handledFocusRevision = useRef<number>(-1)
   const root = useRef<SVGSVGElement>(null)
+  const scopedIds = useMemo(() => {
+    if (!folderScope) return null
+    const children = new Map<string, string[]>()
+    project.edges.filter(edge => edge.kind === 'contains').forEach(edge => {
+      const siblings = children.get(edge.source) || []
+      siblings.push(edge.target)
+      children.set(edge.source, siblings)
+    })
+    const ids = new Set<string>()
+    const pending = [folderScope]
+    while (pending.length) {
+      const id = pending.pop()
+      if (!id || ids.has(id)) continue
+      ids.add(id)
+      pending.push(...(children.get(id) || []))
+    }
+    return ids
+  }, [folderScope, project.edges])
+  const scopedNodes = useMemo(
+    () => scopedIds ? project.nodes.filter(node => scopedIds.has(node.id)) : project.nodes,
+    [project.nodes, scopedIds],
+  )
   const visible = useMemo(() => {
-    const matches = project.nodes.filter(node => `${node.label} ${node.path}`.toLowerCase().includes(query.toLowerCase()))
+    const matches = scopedNodes.filter(node => `${node.label} ${node.path}`.toLowerCase().includes(query.toLowerCase()))
     if (!query.trim()) return matches
     const visibleIds = new Set(matches.map(node => node.id))
     matches.forEach(node => {
@@ -45,8 +71,8 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onMoveNode, f
       }
       visibleIds.add('folder:')
     })
-    return project.nodes.filter(node => visibleIds.has(node.id))
-  }, [project.nodes, query])
+    return scopedNodes.filter(node => visibleIds.has(node.id))
+  }, [scopedNodes, query])
   const visibleIds = new Set(visible.map(node => node.id))
   const nodeById = new Map(project.nodes.map(node => [
     node.id,
@@ -78,6 +104,13 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onMoveNode, f
   const startNodeDrag = (event: React.PointerEvent<SVGGElement>, node: ProjectData['nodes'][number]) => {
     event.stopPropagation()
     if (event.button !== 0) return
+    const now = Date.now()
+    if (node.kind === 'folder' && lastFolderPress.current?.id === node.id && now - lastFolderPress.current.time < 500) {
+      lastFolderPress.current = null
+      onOpenFolder(node.id)
+      return
+    }
+    lastFolderPress.current = node.kind === 'folder' ? { id: node.id, time: now } : null
     const svg = root.current
     const bounds = svg?.getBoundingClientRect()
     if (!svg || !bounds) return
@@ -100,7 +133,10 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onMoveNode, f
   const finishPointer = (event: React.PointerEvent<SVGSVGElement>) => {
     const activeNodeDrag = nodeDrag.current
     if (activeNodeDrag?.pointerId === event.pointerId) {
-      if (activeNodeDrag.moved) onMoveNode(activeNodeDrag.id, activeNodeDrag.x, activeNodeDrag.y)
+      if (activeNodeDrag.moved) {
+        lastFolderPress.current = null
+        onMoveNode(activeNodeDrag.id, activeNodeDrag.x, activeNodeDrag.y)
+      }
       nodeDrag.current = null
       setMovingNode(null)
     }
@@ -108,6 +144,7 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onMoveNode, f
   }
   const cancelPointer = (event: React.PointerEvent<SVGSVGElement>) => {
     if (nodeDrag.current?.pointerId === event.pointerId) {
+      lastFolderPress.current = null
       nodeDrag.current = null
       setMovingNode(null)
     }
@@ -115,11 +152,11 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onMoveNode, f
   }
   const fitGraph = useCallback((focusId?: string) => {
     const container = root.current?.parentElement
-    if (!container || project.nodes.length === 0) return
+    if (!container || scopedNodes.length === 0) return
     const width = container.clientWidth
     const height = container.clientHeight
     if (!width || !height) return
-    const bounds = project.nodes.reduce((result, node) => ({
+    const bounds = scopedNodes.reduce((result, node) => ({
       minX: Math.min(result.minX, node.x - 72),
       maxX: Math.max(result.maxX, node.x + 72),
       minY: Math.min(result.minY, node.y - 26),
@@ -128,12 +165,12 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onMoveNode, f
     const graphWidth = bounds.maxX - bounds.minX + 80
     const graphHeight = bounds.maxY - bounds.minY + 80
     const nextZoom = Math.max(.08, Math.min(.9, (width - 32) / graphWidth, (height - 32) / graphHeight))
-    const focusTarget = focusId ? project.nodes.find(node => node.id === focusId) : undefined
+    const focusTarget = focusId ? scopedNodes.find(node => node.id === focusId) : undefined
     setZoom(nextZoom)
     setPan(focusTarget
       ? { x: width / 2 - focusTarget.x * nextZoom, y: height / 2 - focusTarget.y * nextZoom }
       : { x: width / 2 - ((bounds.minX + bounds.maxX) / 2) * nextZoom, y: height / 2 - ((bounds.minY + bounds.maxY) / 2) * nextZoom })
-  }, [project.nodes])
+  }, [scopedNodes])
   useEffect(() => {
     if (!focusRequest || handledFocusRevision.current === focusRequest.revision) return
     handledFocusRevision.current = focusRequest.revision
@@ -144,10 +181,21 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onMoveNode, f
     setPan({ x: width / 2 - target.x * zoom, y: height / 2 - target.y * zoom })
   }, [focusRequest, project.nodes, zoom])
   useEffect(() => {
-    if (autoFitVersion.current === project.createdAt) return
-    autoFitVersion.current = project.createdAt
+    const version = `${project.name}:${project.createdAt}:${folderScope || 'root'}`
+    if (autoFitVersion.current === version) return
+    autoFitVersion.current = version
     fitGraph(focusRequest?.id)
-  }, [fitGraph, project.createdAt, focusRequest])
+  }, [fitGraph, project.createdAt, project.name, folderScope, focusRequest])
+  const scopedFolder = folderScope ? project.nodes.find(node => node.id === folderScope && node.kind === 'folder') : null
+  const breadcrumbs = scopedFolder
+    ? [
+      { id: null, label: project.name },
+      ...scopedFolder.path.split('/').filter(Boolean).map((_segment, index, segments) => ({
+        id: `folder:${segments.slice(0, index + 1).join('/')}`,
+        label: segments[index],
+      })),
+    ]
+    : []
   const wheel = (event: React.WheelEvent) => {
     event.preventDefault()
     setZoom(value => Math.max(0.08, Math.min(2.2, value - event.deltaY * 0.001)))
@@ -174,16 +222,21 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onMoveNode, f
           const label = node.label.length > 18 ? `…${node.label.slice(-17)}` : node.label
           const meta = node.kind === 'folder' ? `folder · ${node.group || 'project root'}` : `${node.lines} lines · ${node.group}`
           const shortMeta = meta.length > 19 ? `…${meta.slice(-18)}` : meta
-          return <g key={node.id} className={`graph-node ${node.kind === 'folder' ? 'folder-node' : 'file-node'} ${selected === node.id ? 'selected' : ''} ${movingNode?.id === node.id ? 'moving-node' : ''}`} transform={`translate(${node.x} ${node.y})`} onPointerDown={event => startNodeDrag(event, node)} onClick={() => onSelect(node.id)} onDoubleClick={() => { if (node.kind === 'file') onOpen(node.id) }}>
+          return <g key={node.id} className={`graph-node ${node.kind === 'folder' ? 'folder-node' : 'file-node'} ${selected === node.id ? 'selected' : ''} ${movingNode?.id === node.id ? 'moving-node' : ''}`} transform={`translate(${node.x} ${node.y})`} onPointerDown={event => startNodeDrag(event, node)} onClick={() => onSelect(node.id)} onDoubleClick={() => { if (node.kind === 'folder') onOpenFolder(node.id); else onOpen(node.id) }}>
             <rect x="-72" y="-26" width="144" height="52" rx="8" />
             <circle cx="-52" cy="-8" r="4" className={node.kind === 'folder' ? 'folder-dot' : `lang-${node.language}`} />
             <text x="-40" y="-4" className="node-name" textLength={node.label.length > 18 ? 98 : undefined} lengthAdjust="spacingAndGlyphs">{label}</text>
             <text x="-40" y="13" className="node-meta" textLength={meta.length > 19 ? 98 : undefined} lengthAdjust="spacingAndGlyphs">{shortMeta}</text>
-            <title>{node.kind === 'folder' ? `${node.path || project.name} — folder` : `${node.path} — double-click to open source`}</title>
+            <title>{node.kind === 'folder' ? `${node.path || project.name} — folder · double-click to open` : `${node.path} — double-click to open source`}</title>
           </g>
         })}
       </g>
     </svg>
-    <div className="zoom-controls"><button aria-label="Zoom out" title="Zoom out" onClick={() => setZoom(z => Math.max(.08, z - .1))}><Minus size={14}/></button><span>{Math.round(zoom * 100)}%</span><button aria-label="Zoom in" title="Zoom in" onClick={() => setZoom(z => Math.min(2.2, z + .1))}><Plus size={14}/></button><button aria-label="Fit all files and folders" title="Fit all files and folders" onClick={() => fitGraph()}><Maximize2 size={14}/></button><button aria-label="Reset graph view" title="Reset graph view" onClick={() => { setZoom(.72); setPan({ x: 30, y: 25 }) }}><RotateCcw size={14}/></button></div>
+    {breadcrumbs.length > 0 && <nav className="graph-breadcrumb" aria-label="Graph folder path">
+      {breadcrumbs.map((crumb, index) => index === breadcrumbs.length - 1
+        ? <span key={crumb.id || project.name} aria-current="page">{crumb.label}</span>
+        : <button type="button" key={crumb.id || project.name} onClick={() => onScopeChange(crumb.id)}>{crumb.label}</button>)}
+    </nav>}
+    <div className="zoom-controls"><button aria-label="Zoom out" title="Zoom out" onClick={() => setZoom(z => Math.max(.08, z - .1))}><Minus size={14}/></button><span>{Math.round(zoom * 100)}%</span><button aria-label="Zoom in" title="Zoom in" onClick={() => setZoom(z => Math.min(2.2, z + .1))}><Plus size={14}/></button><button aria-label={folderScope ? 'Fit visible files and folders' : 'Fit all files and folders'} title={folderScope ? 'Fit visible files and folders' : 'Fit all files and folders'} onClick={() => fitGraph()}><Maximize2 size={14}/></button><button aria-label="Reset graph view" title="Reset graph view" onClick={() => { setZoom(.72); setPan({ x: 30, y: 25 }) }}><RotateCcw size={14}/></button></div>
   </div>
 }
