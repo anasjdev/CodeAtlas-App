@@ -30,6 +30,7 @@ type NodeDrag = {
 export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder, onScopeChange, onMoveNode, focusRequest, folderScope, query }: Props) {
   const [zoom, setZoom] = useState(0.72)
   const [pan, setPan] = useState({ x: 30, y: 25 })
+  const [viewport, setViewport] = useState({ width: 0, height: 0 })
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null)
   const [movingNode, setMovingNode] = useState<{ id: string; x: number; y: number } | null>(null)
   const nodeDrag = useRef<NodeDrag | null>(null)
@@ -40,12 +41,18 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
   useEffect(() => {
     const shell = root.current?.parentElement
     if (!shell) return
+    const resizeObserver = new ResizeObserver(() => setViewport({ width: shell.clientWidth, height: shell.clientHeight }))
+    resizeObserver.observe(shell)
+    setViewport({ width: shell.clientWidth, height: shell.clientHeight })
     const zoomWithWheel = (event: WheelEvent) => {
       event.preventDefault()
       setZoom(value => Math.max(0.08, Math.min(2.2, value - event.deltaY * 0.001)))
     }
     shell.addEventListener('wheel', zoomWithWheel, { passive: false })
-    return () => shell.removeEventListener('wheel', zoomWithWheel)
+    return () => {
+      resizeObserver.disconnect()
+      shell.removeEventListener('wheel', zoomWithWheel)
+    }
   }, [])
   const scopedIds = useMemo(() => {
     if (!folderScope) return null
@@ -69,6 +76,7 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
     () => scopedIds ? project.nodes.filter(node => scopedIds.has(node.id)) : project.nodes,
     [project.nodes, scopedIds],
   )
+  const largeProject = project.nodes.length > 120
   const visible = useMemo(() => {
     const matches = scopedNodes.filter(node => `${node.label} ${node.path}`.toLowerCase().includes(query.toLowerCase()))
     if (!query.trim()) return matches
@@ -83,7 +91,20 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
     })
     return scopedNodes.filter(node => visibleIds.has(node.id))
   }, [scopedNodes, query])
-  const visibleIds = new Set(visible.map(node => node.id))
+  const visibleNodes = useMemo(() => {
+    if (!viewport.width || !viewport.height) return largeProject ? [] : visible
+    const margin = 220
+    const minX = -pan.x / zoom - margin
+    const maxX = (viewport.width - pan.x) / zoom + margin
+    const minY = -pan.y / zoom - margin
+    const maxY = (viewport.height - pan.y) / zoom + margin
+    return visible.filter(node => node.x + 72 >= minX && node.x - 72 <= maxX && node.y + 26 >= minY && node.y - 26 <= maxY)
+  }, [visible, viewport, pan, zoom, largeProject])
+  const visibleIds = useMemo(() => new Set(visibleNodes.map(node => node.id)), [visibleNodes])
+  const visibleEdges = useMemo(
+    () => project.edges.filter(edge => visibleIds.has(edge.source) && visibleIds.has(edge.target)),
+    [project.edges, visibleIds],
+  )
   const nodeById = new Map(project.nodes.map(node => [
     node.id,
     movingNode?.id === node.id ? { ...node, x: movingNode.x, y: movingNode.y } : node,
@@ -174,13 +195,16 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
     }), { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity })
     const graphWidth = bounds.maxX - bounds.minX + 80
     const graphHeight = bounds.maxY - bounds.minY + 80
-    const nextZoom = Math.max(.08, Math.min(.9, (width - 32) / graphWidth, (height - 32) / graphHeight))
-    const focusTarget = focusId ? scopedNodes.find(node => node.id === focusId) : undefined
+    const fitZoom = Math.min(.9, (width - 32) / graphWidth, (height - 32) / graphHeight)
+    const keepReadable = largeProject && fitZoom < .72
+    const nextZoom = keepReadable ? .72 : Math.max(.08, fitZoom)
+    const readableAnchor = scopedNodes.find(node => node.id === folderScope) || scopedNodes.find(node => node.id === 'folder:')
+    const focusTarget = (focusId && scopedNodes.find(node => node.id === focusId)) || (keepReadable ? readableAnchor : undefined)
     setZoom(nextZoom)
     setPan(focusTarget
       ? { x: width / 2 - focusTarget.x * nextZoom, y: height / 2 - focusTarget.y * nextZoom }
       : { x: width / 2 - ((bounds.minX + bounds.maxX) / 2) * nextZoom, y: height / 2 - ((bounds.minY + bounds.maxY) / 2) * nextZoom })
-  }, [scopedNodes])
+  }, [scopedNodes, folderScope, largeProject])
   useEffect(() => {
     if (!focusRequest || handledFocusRevision.current === focusRequest.revision) return
     handledFocusRevision.current = focusRequest.revision
@@ -209,8 +233,7 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
   return <div className="graph-shell">
     <svg ref={root} className="graph" onPointerDown={e => setDrag({ x: e.clientX, y: e.clientY })} onPointerMove={move} onPointerUp={finishPointer} onPointerCancel={cancelPointer}>
       <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom})`}>
-        {project.edges.map(edge => {
-          if (!visibleIds.has(edge.source) || !visibleIds.has(edge.target)) return null
+        {visibleEdges.map(edge => {
           const source = nodeById.get(edge.source), target = nodeById.get(edge.target)
           if (!source || !target) return null
           return <path key={`${edge.kind}-${edge.source}-${edge.target}`} className={`edge edge-${edge.kind}`} markerEnd={`url(#codeatlas-arrow-${edge.kind})`} d={`M ${source.x + 72} ${source.y} C ${(source.x + target.x) / 2} ${source.y}, ${(source.x + target.x) / 2} ${target.y}, ${target.x - 72} ${target.y}`} />
@@ -223,7 +246,7 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
             <path d="M 0 0 L 10 5 L 0 10 z" />
           </marker>
         </defs>
-        {visible.map(originalNode => {
+        {visibleNodes.map(originalNode => {
           const node = nodeById.get(originalNode.id) || originalNode
           const label = node.label.length > 18 ? `…${node.label.slice(-17)}` : node.label
           const meta = node.kind === 'folder' ? `folder · ${node.group || 'project root'}` : `${node.lines} lines · ${node.group}`
@@ -243,6 +266,7 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
         ? <span key={crumb.id || project.name} aria-current="page">{crumb.label}</span>
         : <button type="button" key={crumb.id || project.name} onClick={() => onScopeChange(crumb.id)}>{crumb.label}</button>)}
     </nav>}
-    <div className="zoom-controls"><button aria-label="Zoom out" title="Zoom out" onClick={() => setZoom(z => Math.max(.08, z - .1))}><Minus size={14}/></button><span>{Math.round(zoom * 100)}%</span><button aria-label="Zoom in" title="Zoom in" onClick={() => setZoom(z => Math.min(2.2, z + .1))}><Plus size={14}/></button><button aria-label={folderScope ? 'Fit visible files and folders' : 'Fit all files and folders'} title={folderScope ? 'Fit visible files and folders' : 'Fit all files and folders'} onClick={() => fitGraph()}><Maximize2 size={14}/></button><button aria-label="Reset graph view" title="Reset graph view" onClick={() => { setZoom(.72); setPan({ x: 30, y: 25 }) }}><RotateCcw size={14}/></button></div>
+    {largeProject && <div className="graph-scale-hint">Large graph · search to jump to a file, then pan to explore</div>}
+    <div className="zoom-controls"><button aria-label="Zoom out" title="Zoom out" onClick={() => setZoom(z => Math.max(.08, z - .1))}><Minus size={14}/></button><span>{Math.round(zoom * 100)}%</span><button aria-label="Zoom in" title="Zoom in" onClick={() => setZoom(z => Math.min(2.2, z + .1))}><Plus size={14}/></button><button aria-label={largeProject ? 'Show readable graph overview' : folderScope ? 'Fit visible files and folders' : 'Fit all files and folders'} title={largeProject ? 'Show readable graph overview' : folderScope ? 'Fit visible files and folders' : 'Fit all files and folders'} onClick={() => fitGraph()}><Maximize2 size={14}/></button><button aria-label="Reset graph view" title="Reset graph view" onClick={() => { setZoom(.72); setPan({ x: 30, y: 25 }) }}><RotateCcw size={14}/></button></div>
   </div>
 }

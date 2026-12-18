@@ -4,7 +4,7 @@ import { GraphCanvas } from './components/GraphCanvas'
 import { Inspector } from './components/Inspector'
 import { CodeViewer } from './components/CodeViewer'
 import { OnboardingGuide } from './components/OnboardingGuide'
-import { buildProject, findFindingLocations, readDirectory, readFileList } from './parser'
+import { buildProject, findFindingLocations, getSecurityGuidance, readDirectory, readFileList } from './parser'
 import { loadProject, saveProject } from './indexedDbStorage'
 import type { HealthIssue, ProjectData, SourceFile } from './types'
 
@@ -152,7 +152,21 @@ function App() {
       const source = project.files.find(file => file.path === node.path)
       const locations = source ? findFindingLocations(source.content, source.path) : undefined
       if (node.errors) output.push({ type: 'error', category: 'errors', severity: 'medium', label: `${node.errors} suspicious code pattern${node.errors > 1 ? 's' : ''}`, detail: node.path, path: node.path, ...locations?.error })
-      if (node.security.length) output.push({ type: 'security', category: 'security', severity: 'high', label: `${node.security.length} security pattern${node.security.length > 1 ? 's' : ''}`, detail: `${node.path} · ${node.security.join(', ')}`, path: node.path, ...locations?.security })
+      node.security.forEach(name => {
+        const guidance = getSecurityGuidance(name)
+        const location = locations?.securityFindings.find(finding => finding.name === name)
+        output.push({
+          type: 'security',
+          category: 'security',
+          severity: guidance.severity,
+          label: guidance.label,
+          detail: `${node.path} · ${name}`,
+          explanation: guidance.explanation,
+          recommendation: guidance.recommendation,
+          path: node.path,
+          ...(location?.line ? { line: location.line, snippet: location.snippet } : locations?.security),
+        })
+      })
       if (node.todos) output.push({ type: 'todo', category: 'maintenance', severity: 'low', label: `${node.todos} TODO marker${node.todos > 1 ? 's' : ''}`, detail: node.path, path: node.path, ...locations?.todo })
       if (node.lines > 500) output.push({ type: 'large', category: 'maintenance', severity: 'medium', label: 'Large module', detail: `${node.lines} lines`, path: node.path })
       if (!node.test && node.language !== 'css' && node.language !== 'json') output.push({ type: 'test', category: 'maintenance', severity: 'low', label: 'No test naming match', detail: node.path, path: node.path })
@@ -326,7 +340,8 @@ function App() {
             <button className={healthFilter === 'security' ? 'active' : ''} onClick={() => setHealthFilter('security')}><LockKeyhole size={13}/>Security</button>
             <button className={healthFilter === 'maintenance' ? 'active' : ''} onClick={() => setHealthFilter('maintenance')}><Wrench size={13}/>Maintenance</button>
           </div>
-          <div className="issue-grid">{visibleIssues.map((issue,index) => <button key={`${issue.path}-${index}`} className={`severity-${issue.severity}`} title={issue.snippet || issue.detail} onClick={() => { setSelected(issue.path || null); setOpenFile(issue.path || null); setOpenLine(issue.line || null) }}><AlertTriangle size={15}/><div className="issue-copy"><strong>{issue.label}</strong><span>{issue.detail}</span>{issue.line && <code>Line {issue.line}: {issue.snippet}</code>}</div></button>)}</div>
+          {healthFilter === 'security' && <div className="security-guidance"><LockKeyhole size={17}/><div><strong>How to review security matches</strong><p>These are local pattern matches, not proof of a breach. Confirm the surrounding code; if a live credential is exposed, revoke or rotate it and review its access. Credential-like values and likely personal data are redacted in source snippets. False positives are possible.</p></div></div>}
+          <div className="issue-grid">{visibleIssues.map((issue,index) => <button key={`${issue.path}-${issue.type}-${issue.label}-${index}`} className={`severity-${issue.severity}`} title={issue.snippet || issue.detail} onClick={() => { setSelected(issue.path || null); setOpenFile(issue.path || null); setOpenLine(issue.line || null) }}><AlertTriangle size={15}/><div className="issue-copy"><strong>{issue.label}</strong><span>{issue.detail}</span>{issue.explanation && <p>{issue.explanation}</p>}{issue.recommendation && <p className="issue-recommendation"><b>Recommended:</b> {issue.recommendation}</p>}{issue.line && <code>Line {issue.line}: {issue.snippet}</code>}</div></button>)}</div>
           {visibleIssues.length === 0 && <div className="empty-notes"><ShieldCheck size={24}/><span>No findings in this category.</span></div>}
         </div>}
         {view === 'notes' && <div className="notes-view"><h2>Architecture notes</h2><p>Decision records and implementation context attached to modules.</p>{Object.entries(project.notes).filter(([,note]) => note).map(([path,note]) => <article className="note-card" key={path}><button type="button" className="note-card-open" onClick={() => { const target = project.nodes.find(node => node.path === path); const targetId = target?.id || (path === '' ? 'folder:' : null); setFolderScope(null); if (targetId) focusGraphNode(targetId); setQuery(''); setOpenFile(null); setOpenLine(null); setView('graph') }}><code>{path || project.name}</code><span>{note}</span></button><button type="button" className="note-card-delete" onClick={() => deleteNote(path)} aria-label={`Delete note for ${path || project.name}`} title="Delete note"><Trash2 size={14}/></button></article>)}{Object.values(project.notes).every(note => !note) && <div className="empty-notes"><StickyNote size={24}/><span>Select a module in the graph and add its first architecture note.</span></div>}</div>}

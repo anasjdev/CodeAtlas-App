@@ -61,9 +61,65 @@ const securityPatterns: SecurityPattern[] = [
   { name: 'Unsafe eval', regex: /\beval\s*\(/g, redact: false },
   { name: 'Unsafe HTML injection', regex: /\b(?:dangerouslySetInnerHTML|innerHTML)\b/g, redact: false },
   { name: 'Insecure HTTP URL', regex: /\bhttp:\/\/[^\s"'<>]+/gi },
+  { name: 'Email address', regex: /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi },
+  { name: 'IPv4 address', regex: /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g },
+  { name: 'IPv6 address', regex: /(?<![A-F0-9:])(?:(?:[A-F0-9]{1,4}:){7}[A-F0-9]{1,4}|(?:[A-F0-9]{1,4}:){1,7}:|(?:[A-F0-9]{1,4}:){1,6}:[A-F0-9]{1,4}|(?:[A-F0-9]{1,4}:){1,5}(?::[A-F0-9]{1,4}){1,2}|(?:[A-F0-9]{1,4}:){1,4}(?::[A-F0-9]{1,4}){1,3}|(?:[A-F0-9]{1,4}:){1,3}(?::[A-F0-9]{1,4}){1,4}|(?:[A-F0-9]{1,4}:){1,2}(?::[A-F0-9]{1,4}){1,5}|[A-F0-9]{1,4}:(?::[A-F0-9]{1,4}){1,6}|:(?::[A-F0-9]{1,4}){1,7}|::)(?![A-F0-9:])/gi },
+  { name: 'UUID', regex: /\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/gi },
+  { name: 'Possible payment-card number', regex: /\b(?:\d[ -]*?){13,19}\b/g },
 ]
 
 type SecurityMatch = { name: string; start: number; end: number; redact: boolean }
+
+type SecurityGuidance = { label: string; severity: 'high' | 'medium' | 'low'; explanation: string; recommendation: string }
+
+const securityGuidance: Record<string, SecurityGuidance> = {
+  'AWS access key': { label: 'AWS access key', severity: 'high', explanation: 'A cloud access key can authenticate to an AWS account or service.', recommendation: 'If this is real, disable or rotate the key, check its permissions and usage, then move credentials to a secret manager or environment configuration.' },
+  'AWS secret key': { label: 'AWS secret key', severity: 'high', explanation: 'An AWS secret access key may grant access when paired with its access key ID.', recommendation: 'If this is real, deactivate and rotate it, review account activity, and store replacement credentials outside source code.' },
+  'OpenAI key': { label: 'OpenAI API key', severity: 'high', explanation: 'An API key may allow access to an account or paid service.', recommendation: 'Revoke or rotate the key with its provider, review usage, and load the replacement from a secret manager or environment variable.' },
+  'Anthropic key': { label: 'Anthropic API key', severity: 'high', explanation: 'An API key may allow access to an account or paid service.', recommendation: 'Revoke or rotate the key with its provider, review usage, and load the replacement from a secret manager or environment variable.' },
+  'GitHub token': { label: 'GitHub token', severity: 'high', explanation: 'A personal or application token may grant repository or organization permissions.', recommendation: 'Revoke the token, review its scopes and recent activity, and issue a least-privilege replacement outside source code.' },
+  'Google API key': { label: 'Google API key', severity: 'high', explanation: 'An API key may be usable against Google APIs, depending on its restrictions.', recommendation: 'Rotate the key, restrict it to required APIs and origins, and keep it out of committed source.' },
+  'Stripe key': { label: 'Stripe API key', severity: 'high', explanation: 'A Stripe key may permit access to payment-related operations; test keys still expose account resources.', recommendation: 'Rotate the key in Stripe, review its mode and permissions, and move it to protected configuration.' },
+  JWT: { label: 'JSON Web Token (JWT)', severity: 'high', explanation: 'A JWT may contain a still-valid authentication or authorization token.', recommendation: 'Invalidate or rotate the session/signing credential if applicable, and avoid committing live tokens.' },
+  'Bearer token': { label: 'Bearer token', severity: 'high', explanation: 'Bearer tokens can authenticate whoever possesses them until they expire or are revoked.', recommendation: 'Revoke or expire the token, inspect access logs, and obtain a fresh token through a secure runtime flow.' },
+  'Database URI': { label: 'Database connection string', severity: 'high', explanation: 'A database URI can include a hostname, username, password, or other connection credentials.', recommendation: 'Rotate any embedded credentials, review database access, and use a secret manager or environment configuration.' },
+  'Private key': { label: 'Private key', severity: 'high', explanation: 'A private key may enable impersonation, decryption, or signing, depending on its use.', recommendation: 'Revoke or replace the associated key/certificate and review where the key was used or exposed.' },
+  'Hardcoded secret': { label: 'Hardcoded secret', severity: 'high', explanation: 'A value assigned to a secret-like field may be a password, token, or API credential.', recommendation: 'Verify whether the value is active; rotate it if real, then load secrets from protected runtime configuration.' },
+  'Unsafe eval': { label: 'Dynamic code execution (eval)', severity: 'medium', explanation: 'Evaluating strings as code can create code-injection risk when input is not fully trusted.', recommendation: 'Avoid eval where possible. Use explicit parsing or safer APIs, and never evaluate user-controlled data.' },
+  'Unsafe HTML injection': { label: 'HTML injection sink', severity: 'medium', explanation: 'Writing HTML directly can enable cross-site scripting if the content is attacker-controlled or insufficiently sanitized.', recommendation: 'Prefer text rendering or framework-safe templates; sanitize untrusted HTML with a vetted sanitizer.' },
+  'Insecure HTTP URL': { label: 'Unencrypted HTTP URL', severity: 'low', explanation: 'HTTP does not encrypt traffic in transit and can expose or allow modification of exchanged data.', recommendation: 'Use HTTPS for production endpoints; confirm whether the URL is intentionally limited to local development.' },
+  'Email address': { label: 'Possible email address', severity: 'low', explanation: 'An email address may identify a person or account; examples and public contact addresses can also match.', recommendation: 'Check the context. Remove personal addresses from public files when they are not needed, or replace them with a synthetic example.' },
+  'IPv4 address': { label: 'Possible IPv4 address', severity: 'low', explanation: 'An IP address may expose an internal host or identify a network endpoint; public and example addresses can also match.', recommendation: 'Check whether it is an internal or sensitive endpoint. Replace private infrastructure details with placeholders where appropriate.' },
+  'IPv6 address': { label: 'Possible IPv6 address', severity: 'low', explanation: 'An IPv6 address may expose an internal host or identify a network endpoint; public and example addresses can also match.', recommendation: 'Check whether it is an internal or sensitive endpoint. Replace private infrastructure details with placeholders where appropriate.' },
+  UUID: { label: 'Possible UUID identifier', severity: 'low', explanation: 'A UUID can be a harmless fixture or a persistent identifier that links records or users.', recommendation: 'Check whether it identifies a real person, account, or internal resource; use a synthetic fixture if it is not intended to be public.' },
+  'Possible payment-card number': { label: 'Possible payment-card number', severity: 'high', explanation: 'A number that passes a basic card checksum may be payment data; this check does not prove that it is an active card.', recommendation: 'Do not store or commit real payment-card data. Remove it and use provider-approved test numbers; follow applicable payment-data handling requirements.' },
+}
+
+export function getSecurityGuidance(name: string): SecurityGuidance {
+  return securityGuidance[name] || {
+    label: name,
+    severity: 'medium',
+    explanation: 'A local security pattern matched this source file. Review the surrounding code to confirm whether it is a real issue.',
+    recommendation: 'Verify the match and remove or mitigate sensitive values or unsafe behavior if it is genuine.',
+  }
+}
+
+function passesLuhn(value: string) {
+  const digits = value.replace(/\D/g, '')
+  if (digits.length < 13 || digits.length > 19) return false
+  let sum = 0
+  let doubleDigit = false
+  for (let index = digits.length - 1; index >= 0; index -= 1) {
+    let digit = Number(digits[index])
+    if (doubleDigit) {
+      digit *= 2
+      if (digit > 9) digit -= 9
+    }
+    sum += digit
+    doubleDigit = !doubleDigit
+  }
+  return sum % 10 === 0
+}
 
 type ErrorPattern = { name: string; regex: RegExp }
 
@@ -205,6 +261,7 @@ function findSecurityMatches(content: string): SecurityMatch[] {
     let match: RegExpExecArray | null
     while ((match = regex.exec(content))) {
       const value = captureGroup ? match[captureGroup] : match[0]
+      if (name === 'Possible payment-card number' && !passesLuhn(value)) continue
       const valueOffset = captureGroup ? match[0].indexOf(value) : 0
       found.push({ name, start: match.index + valueOffset, end: match.index + valueOffset + value.length, redact })
       if (match[0].length === 0) regex.lastIndex += 1
@@ -257,6 +314,7 @@ export function findFindingLocations(content: string, path = 'source.js') {
   return {
     error: atOffset(errorMatches[0]?.start),
     security: atOffset(firstSecurityOffset),
+    securityFindings: securityMatches.map(match => ({ name: match.name, ...atOffset(match.start) })),
     todo: atOffset(lineOffset(todoIndex)),
   }
 }

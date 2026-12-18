@@ -48,6 +48,8 @@ export type HealthIssue = {
   severity: 'high' | 'medium' | 'low'
   label: string
   detail: string
+  explanation?: string
+  recommendation?: string
   path?: string
   line?: number
   snippet?: string
