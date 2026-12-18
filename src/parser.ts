@@ -696,34 +696,6 @@ const isBinary = (bytes: Uint8Array, mimeType: string) => {
   return sample.length > 0 && controls / sample.length > 0.1
 }
 
-async function sourceFileFromHandle(path: string, handle: FileSystemFileHandle): Promise<SourceFile> {
-  const file = await handle.getFile()
-  if (file.size > 2_000_000) return parseFile(path, '', file.size, false)
-  const bytes = new Uint8Array(await file.slice(0, 8192).arrayBuffer())
-  if (isBinary(bytes, file.type)) return parseFile(path, '', file.size, false)
-  return parseFile(path, await file.text(), file.size)
-}
-
-export async function readDirectory(handle: FileSystemDirectoryHandle): Promise<{ files: SourceFile[]; folders: string[] }> {
-  const files: SourceFile[] = []
-  const folders: string[] = []
-  async function walk(directory: FileSystemDirectoryHandle, prefix = '') {
-    for await (const entry of directory.values()) {
-      if (entry.kind === 'directory') {
-        if (!ignored.has(entry.name)) {
-          const path = `${prefix}${entry.name}`
-          folders.push(path)
-          await walk(entry as FileSystemDirectoryHandle, `${path}/`)
-        }
-      } else {
-        files.push(await sourceFileFromHandle(`${prefix}${entry.name}`, entry as FileSystemFileHandle))
-      }
-    }
-  }
-  await walk(handle)
-  return { files, folders }
-}
-
 export function readFileList(fileList: FileList): Promise<SourceFile[]> {
   return Promise.all([...fileList].filter(file => {
     const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name

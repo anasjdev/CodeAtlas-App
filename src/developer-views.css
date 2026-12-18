@@ -150,6 +150,7 @@
 .graph-legend .legend-inferred{border-color:#fbbf24;border-top-style:dotted}
 .edge-uses{stroke:#60a5fa!important;stroke-dasharray:none!important;stroke-opacity:1!important;stroke-width:2.5!important}
 .edge-impact{stroke:#f87171!important;stroke-dasharray:none!important;stroke-opacity:1!important;stroke-width:2.8!important}
+.edge-context-muted{opacity:.08!important}
 .edge-inferred{stroke-dasharray:1 5!important;stroke-linecap:round}
 .edge-dependency.edge-inferred:not(.edge-uses):not(.edge-impact){stroke:#fbbf24!important;stroke-opacity:.9!important}
 .arrow-dependency-uses{fill:#60a5fa}

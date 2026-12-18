@@ -6,7 +6,7 @@ import type { ProjectData } from '../types'
 type Props = {
   project: ProjectData
   selected: string | null
-  onSelect: (id: string) => void
+  onSelect: (id: string | null) => void
   onOpen: (id: string) => void
   onOpenFolder: (id: string) => void
   onScopeChange: (id: string | null) => void
@@ -306,7 +306,12 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
     ]
     : []
   return <div className="graph-shell">
-    <svg ref={root} className="graph" onPointerDown={e => setDrag({ x: e.clientX, y: e.clientY })} onPointerMove={move} onPointerUp={finishPointer} onPointerCancel={cancelPointer}>
+    <svg ref={root} className="graph" onPointerDown={e => setDrag({ x: e.clientX, y: e.clientY })} onPointerMove={move} onPointerUp={finishPointer} onPointerCancel={cancelPointer} onClick={event => {
+      if (event.target === event.currentTarget) {
+        onSelect(null)
+        setTraceTarget(null)
+      }
+    }}>
       <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom})`}>
         {visibleEdges.map(edge => {
           const source = nodeById.get(edge.source), target = nodeById.get(edge.target)
@@ -314,6 +319,7 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
           const key = `${edge.source}\0${edge.target}`
           const usesSelected = edge.kind === 'dependency' && dependencyHighlights.useEdges.has(key)
           const affectedBySelected = edge.kind === 'dependency' && dependencyHighlights.affectedEdges.has(key)
+          const unrelatedToSelected = Boolean(selectedRelationships) && !usesSelected && !affectedBySelected
           const uncertain = edge.kind === 'dependency' && (edge.confidence === 'inferred' || dependencyHighlights.inferredEdges.has(key))
           const marker = edge.kind === 'contains'
             ? 'contains'
@@ -325,7 +331,7 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
             : usesSelected ? 'The selected file uses this module.'
               : uncertain ? 'Possible local import match inferred from project configuration or module naming.'
                 : edge.kind === 'contains' ? 'This folder contains this item.' : 'Static local import.'
-          return <path key={`${edge.kind}-${edge.source}-${edge.target}`} className={`edge edge-${edge.kind}${usesSelected ? ' edge-uses' : ''}${affectedBySelected ? ' edge-impact' : ''}${uncertain ? ' edge-inferred' : ''}`} markerEnd={`url(#codeatlas-arrow-${marker})`} d={`M ${source.x + 72} ${source.y} C ${(source.x + target.x) / 2} ${source.y}, ${(source.x + target.x) / 2} ${target.y}, ${target.x - 72} ${target.y}`}>
+          return <path key={`${edge.kind}-${edge.source}-${edge.target}`} className={`edge edge-${edge.kind}${usesSelected ? ' edge-uses' : ''}${affectedBySelected ? ' edge-impact' : ''}${uncertain ? ' edge-inferred' : ''}${unrelatedToSelected ? ' edge-context-muted' : ''}`} markerEnd={`url(#codeatlas-arrow-${marker})`} d={`M ${source.x + 72} ${source.y} C ${(source.x + target.x) / 2} ${source.y}, ${(source.x + target.x) / 2} ${target.y}, ${target.x - 72} ${target.y}`}>
             <title>{title}</title>
           </path>
         })}
@@ -371,6 +377,7 @@ export function GraphCanvas({ project, selected, onSelect, onOpen, onOpenFolder,
       <span><i className="legend-uses"/>Selected file uses</span>
       <span><i className="legend-impact"/>May be affected if changed or removed</span>
       <span><i className="legend-inferred"/>Dotted means possible match</span>
+      <span>Other lines dim when a file is selected</span>
     </div>
     {breadcrumbs.length > 0 && <nav className="graph-breadcrumb" aria-label="Graph folder path">
       {breadcrumbs.map((crumb, index) => index === breadcrumbs.length - 1

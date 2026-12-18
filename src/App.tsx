@@ -5,7 +5,7 @@ import { Inspector } from './components/Inspector'
 import { CodeViewer } from './components/CodeViewer'
 import { OnboardingGuide } from './components/OnboardingGuide'
 import { DeveloperView, type DeveloperViewName } from './components/DeveloperViews'
-import { buildProject, findFindingLocations, getSecurityGuidance, readDirectory, readFileList } from './parser'
+import { buildProject, findFindingLocations, getSecurityGuidance, readFileList } from './parser'
 import { loadProject, saveProject } from './indexedDbStorage'
 import type { HealthIssue, ProjectData, SourceFile, TodoWorkflowState } from './types'
 
@@ -50,11 +50,14 @@ function App() {
   const [folderScope, setFolderScope] = useState<string | null>(null)
   const focusRevision = useRef(0)
   const fileInput = useRef<HTMLInputElement>(null)
+  const projectImportCommitted = useRef(false)
 
   useEffect(() => {
     loadProject().then(saved => {
-      if (saved) setProject(saved)
-    }).catch(() => setError('The saved project could not be opened.'))
+      if (saved && !projectImportCommitted.current) setProject(saved)
+    }).catch(() => {
+      if (!projectImportCommitted.current) setError('The saved project could not be opened.')
+    })
   }, [])
 
   useEffect(() => {
@@ -74,7 +77,9 @@ function App() {
     setError('')
     try {
       const name = projectName || files[0]?.path.split('/')[0] || 'Untitled project'
-      setProject(buildProject(name, files, folders))
+      const nextProject = buildProject(name, files, folders)
+      projectImportCommitted.current = true
+      setProject(nextProject)
       setSelected(null)
       setFocusRequest(null)
       setFolderScope(null)
@@ -91,28 +96,13 @@ function App() {
     }
   }
 
-  const openDirectory = async () => {
+  const openDirectory = () => {
     setError('')
-    const showDirectoryPicker = (window as Window & {
-      showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>
-    }).showDirectoryPicker
-    if (showDirectoryPicker) {
-      setLoading(true)
-      try {
-        const handle = await showDirectoryPicker.call(window)
-        const scan = await readDirectory(handle)
-        await importFiles(scan.files, handle.name, scan.folders)
-      } catch (reason) {
-        if (!(reason instanceof DOMException && reason.name === 'AbortError')) setError('The selected folder could not be read.')
-      } finally {
-        setLoading(false)
-      }
-      return
-    }
     if (!fileInput.current) {
       setError('This browser cannot open a project folder.')
       return
     }
+    fileInput.current.value = ''
     fileInput.current.click()
   }
 
@@ -130,8 +120,8 @@ function App() {
         ? files.map(file => file.path.startsWith(rootPrefix) ? { ...file, path: file.path.slice(rootPrefix.length) } : file)
         : files
       await importFiles(relativeFiles, projectName)
-    } catch {
-      setError('The selected folder could not be parsed.')
+    } catch (reason) {
+      setError(`The selected folder could not be parsed: ${reason instanceof Error ? reason.message : String(reason)}`)
     } finally {
       setLoading(false)
       event.target.value = ''
@@ -343,7 +333,7 @@ function App() {
       <button title="Notes" aria-label="Notes" className={view === 'notes' ? 'active' : ''} onClick={() => navigateView('notes')}><StickyNote size={18}/><span>Notes</span></button>
       <div className="navrail-spacer" aria-hidden="true"/>
       <button type="button" className="nav-pin-toggle" aria-pressed={navLabelsPinned} title={navLabelsPinned ? 'Unpin navigation names' : 'Pin navigation names'} aria-label={navLabelsPinned ? 'Unpin navigation names' : 'Pin navigation names'} onClick={toggleNavLabels}>{navLabelsPinned ? <Pin size={18}/> : <PinOff size={18}/>}<span>{navLabelsPinned ? 'Unpin names' : 'Pin names'}</span></button>
-      <button type="button" title="Import project" aria-label="Import project" onClick={openDirectory}><FolderOpen size={18}/><span>Import</span></button>
+      <button type="button" title="Import project" aria-label="Import project" onClick={openDirectory} disabled={loading}><FolderOpen size={18}/><span>Import</span></button>
     </aside>
     <main>
       {error && <div className="error-banner"><AlertTriangle size={15}/><span>{error}</span><button onClick={() => setError('')}><X size={14}/></button></div>}
@@ -352,7 +342,7 @@ function App() {
           <span className="eyebrow">PRIVATE · LOCAL · OFFLINE</span>
           <h1>See your codebase<br/>as an <em>architecture.</em></h1>
           <p>Open a project folder. CodeAtlas maps modules, dependencies, tests, TODOs, and architecture decisions—without uploading a single file.</p>
-          <button className="primary" onClick={openDirectory}><FolderOpen size={17}/>Open local project</button>
+          <button className="primary" onClick={openDirectory} disabled={loading}><FolderOpen size={17}/>Open local project</button>
           <div className="trust-row"><span><ShieldCheck size={14}/>Nothing leaves your browser</span><span><Code2 size={14}/>No account required</span></div>
         </div>
       </section> : <section className={`workspace ${view === 'graph' ? 'workspace-graph' : 'workspace-content'}`}>
