@@ -484,6 +484,20 @@ function maskSensitiveSnippet(content: string, start: number, end: number, secur
   return output + content.slice(cursor, end)
 }
 
+export function redactSensitiveContent(content: string) {
+  const matches = findSecurityMatches(content).filter(match => match.redact).sort((left, right) => left.start - right.start)
+  let redactedCount = 0
+  let redactedEnd = -1
+  matches.forEach(match => {
+    if (match.start >= redactedEnd) redactedCount += 1
+    redactedEnd = Math.max(redactedEnd, match.end)
+  })
+  return {
+    content: maskSensitiveSnippet(content, 0, content.length, matches),
+    count: redactedCount,
+  }
+}
+
 export function findFindingLocations(content: string, path = 'source.js') {
   const lines = content.split(/\r?\n/)
   const securityMatches = findSecurityMatches(content)

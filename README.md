@@ -37,13 +37,19 @@ The left navigation includes five local analysis views:
 - **Test Explorer** groups test-named files with likely source files based on paths and filenames, and shows test files that may match each source file. This is heuristic discovery only; CodeAtlas does not execute tests or report their results.
 - **Project Overview** summarizes scanned files, languages, local imports, work markers, likely entry points, project manifests, and file/folder size hotspots.
 
-All five views analyze the currently opened project in the browser. Search results and file references open the local source preview; no project data is uploaded.
+All five views analyze the currently opened project in the browser. Search results and file references open the local source preview.
+
+### Optional AI Studio and fixes
+
+Open **AI Studio** to ask questions about the currently opened project, attach PNG/JPEG/GIF/WebP images, or request code changes across files. The AI context includes readable project source, detected health findings, and TODO/FIXME/XXX text with its status, priority, due date, and note. Unreadable files are excluded, requests that exceed the project-context limit are rejected, and recognized sensitive text is redacted before sending. Image contents are not redacted. In **Health & Security**, you can also request a fix for an individual finding.
+
+Add your own OpenAI API key to use either feature. The key and AI chat stay in page memory and are not saved. Only after you send a request is its content sent directly from your browser to OpenAI using `gpt-4o-mini`; OpenAI may charge your account. AI Studio can propose complete changes to existing files or new project-relative files. Review each proposed file before applying it. Applying updates CodeAtlas's saved browser copy, not the original project folder; download changed files and run your tests before using them. AI responses are not executed or verified, and the AI can only read the project currently opened in CodeAtlas—not CodeAtlas's own source unless you open that source project.
 
 The left navigation shows tool names by default. Use its pin button to keep the labels visible or unpin them for an icon-only rail. In the graph, selecting a file highlights modules it uses in blue and files that may be affected by changing or removing it in red; unrelated lines hide while panning leaves the selection in place. Use **Clear selection** to restore the full graph. Purple shows folder containment; gray shows other local imports; dotted lines indicate a possible, inferred match. The line-color legend stays visible at the top of the graph.
 
 The public app includes a crawlable CodeAtlas guide, focused search keywords, canonical and social metadata, SoftwareApplication structured data, a sitemap, and a robots policy. The interactive project workspace remains separate from the below-the-fold guide.
 
-The app has no backend and does not upload project files. It analyzes files in the browser and saves project data in browser storage for reopening. Core workflows are tested, but testing cannot guarantee the software is error-free or secure for every use. The website host may process ordinary connection information when a visitor loads the app.
+The app has no backend. Normal scanning and project storage run in the browser. Project source, findings, TODO references, prompts, and attached images are sent to OpenAI only when a user explicitly sends an AI Studio request; individual AI fixes send the selected finding and its project context. Requests go directly to OpenAI using the user's key. Core workflows are tested, but testing cannot guarantee the software is error-free or secure for every use. The website host may process ordinary connection information when a visitor loads the app.
 
 ## License
 

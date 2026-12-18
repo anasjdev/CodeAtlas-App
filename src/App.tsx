@@ -1,17 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Archive, BarChart3, Bug, CircleHelp, Code2, Download, ExternalLink, FileJson, FileSearch, FlaskConical, FolderOpen, GitBranch, ListTodo, LockKeyhole, Menu, Network, Pin, PinOff, Search, ShieldCheck, StickyNote, Trash2, Wrench, X } from 'lucide-react'
+import { AlertTriangle, Archive, BarChart3, Bug, CircleHelp, Code2, Download, ExternalLink, FileJson, FileSearch, FlaskConical, FolderOpen, GitBranch, ListTodo, LockKeyhole, Menu, Network, Pin, PinOff, Search, ShieldCheck, Sparkles, StickyNote, Trash2, Wrench, X } from 'lucide-react'
 import { GraphCanvas } from './components/GraphCanvas'
 import { Inspector } from './components/Inspector'
 import { CodeViewer } from './components/CodeViewer'
+import { AiFixDialog } from './components/AiFixDialog'
+import { AiSettingsDialog } from './components/AiSettingsDialog'
+import { AiStudio } from './components/AiStudio'
 import { OnboardingGuide } from './components/OnboardingGuide'
 import { DeveloperView, type DeveloperViewName } from './components/DeveloperViews'
-import { buildProject, findFindingLocations, getSecurityGuidance, readFileList } from './parser'
+import { buildProject, findFindingLocations, getSecurityGuidance, parseFile, readFileList } from './parser'
 import { loadProject, saveProject } from './indexedDbStorage'
 import type { HealthIssue, ProjectData, SourceFile, TodoWorkflowState } from './types'
+import type { AiChatTurn, AiFileChange } from './aiChat'
 
 const ONBOARDING_SEEN_KEY = 'codeatlas:basics-onboarding-seen'
 const NAV_LABELS_PINNED_KEY = 'codeatlas:nav-labels-pinned'
-type WorkspaceView = 'graph' | 'health' | 'notes' | DeveloperViewName
+type WorkspaceView = 'graph' | 'health' | 'notes' | 'ai' | DeveloperViewName
 const isDeveloperView = (view: WorkspaceView): view is DeveloperViewName => (
   view === 'dependencies' || view === 'search' || view === 'todos' || view === 'tests' || view === 'overview'
 )
@@ -40,6 +44,10 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [view, setView] = useState<WorkspaceView>('graph')
+  const [aiApiKey, setAiApiKey] = useState('')
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false)
+  const [aiFixIssue, setAiFixIssue] = useState<HealthIssue | null>(null)
+  const [aiChatTurns, setAiChatTurns] = useState<AiChatTurn[]>([])
   const [guideOpen, setGuideOpen] = useState(false)
   const [healthFilter, setHealthFilter] = useState<'all' | 'errors' | 'security' | 'maintenance'>('all')
   const [openFile, setOpenFile] = useState<string | null>(null)
@@ -81,6 +89,7 @@ function App() {
       projectImportCommitted.current = true
       setProject(nextProject)
       setSelected(null)
+      setAiChatTurns([])
       setFocusRequest(null)
       setFolderScope(null)
       setQuery('')
@@ -130,6 +139,7 @@ function App() {
 
   const selectedNode = project?.nodes.find(node => node.id === selected) || null
   const openSourceFile = project?.files.find(file => file.path === openFile) || null
+  const aiFixSource = aiFixIssue?.path ? project?.files.find(file => file.path === aiFixIssue.path) : null
   const searchMatches = useMemo(() => {
     if (!project) return []
     const normalized = query.trim().toLowerCase()
@@ -170,6 +180,75 @@ function App() {
   }, [project])
 
   const visibleIssues = issues.filter(issue => healthFilter === 'all' || issue.category === healthFilter)
+
+  const applyAiFix = (path: string, content: string) => {
+    if (!project || !project.files.some(file => file.path === path)) return
+    const updatedFiles = project.files.map(file => file.path === path
+      ? parseFile(file.path, content)
+      : file)
+    const rebuilt = buildProject(project.name, updatedFiles, project.folders)
+    const previousNodes = new Map(project.nodes.map(node => [node.id, node]))
+    setProject({
+      ...rebuilt,
+      nodes: rebuilt.nodes.map(node => {
+        const previous = previousNodes.get(node.id)
+        return previous ? { ...node, x: previous.x, y: previous.y } : node
+      }),
+      notes: project.notes,
+      todoWorkflow: project.todoWorkflow,
+      createdAt: project.createdAt,
+    })
+    setSelected(path)
+    setOpenFile(path)
+    setOpenLine(null)
+  }
+
+  const applyAiChanges = (changes: AiFileChange[]) => {
+    if (!project || !changes.length) return
+    const updatedFiles = new Map(project.files.map(file => [file.path, file]))
+    const changedPaths = new Set<string>()
+    for (const change of changes) {
+      const normalizedPath = change.path.replace(/\\/g, '/')
+      if (!normalizedPath || normalizedPath.startsWith('/') || /^[a-z]:/i.test(normalizedPath)
+        || normalizedPath.split('/').some(part => !part || part === '.' || part === '..')) {
+        setError(`A proposed file has an unsafe path and was not applied: ${change.path}`)
+        return
+      }
+      if (changedPaths.has(normalizedPath)) {
+        setError(`A proposed file was included more than once and no changes were applied: ${normalizedPath}`)
+        return
+      }
+      changedPaths.add(normalizedPath)
+      const existing = updatedFiles.get(normalizedPath)
+      if (existing && !existing.readable) {
+        setError(`The proposed change cannot replace unreadable file: ${normalizedPath}`)
+        return
+      }
+      updatedFiles.set(normalizedPath, parseFile(normalizedPath, change.content))
+    }
+    const rebuilt = buildProject(project.name, [...updatedFiles.values()], project.folders)
+    const previousNodes = new Map(project.nodes.map(node => [node.id, node]))
+    const newNodeIds = new Set(rebuilt.nodes.filter(node => !previousNodes.has(node.id)).map(node => node.id))
+    const existingRightEdge = Math.max(0, ...project.nodes.map(node => node.x))
+    let newNodeIndex = 0
+    setProject({
+      ...rebuilt,
+      nodes: rebuilt.nodes.map(node => {
+        const previous = previousNodes.get(node.id)
+        if (previous) return { ...node, x: previous.x, y: previous.y }
+        if (!newNodeIds.has(node.id)) return node
+        newNodeIndex += 1
+        return { ...node, x: existingRightEdge + 300, y: 120 + newNodeIndex * 100 }
+      }),
+      notes: project.notes,
+      todoWorkflow: project.todoWorkflow,
+      createdAt: project.createdAt,
+    })
+    setSelected(null)
+    setOpenFile(null)
+    setOpenLine(null)
+    setError('')
+  }
 
   const exportJson = () => {
     if (!project) {
@@ -330,6 +409,7 @@ function App() {
       <button title="Test Explorer" aria-label="Test Explorer" className={view === 'tests' ? 'active' : ''} onClick={() => navigateView('tests')}><FlaskConical size={18}/><span>Test Explorer</span></button>
       <button title="Project Overview" aria-label="Project Overview" className={view === 'overview' ? 'active' : ''} onClick={() => navigateView('overview')}><BarChart3 size={18}/><span>Project Overview</span></button>
       <button title="Health & Security" aria-label="Health & Security" className={view === 'health' ? 'active' : ''} onClick={() => navigateView('health')}><ShieldCheck size={18}/><span>Health &amp; Security</span></button>
+      <button title="AI Studio" aria-label="AI Studio" className={view === 'ai' ? 'active' : ''} onClick={() => navigateView('ai')}><Sparkles size={18}/><span>AI Studio</span></button>
       <button title="Notes" aria-label="Notes" className={view === 'notes' ? 'active' : ''} onClick={() => navigateView('notes')}><StickyNote size={18}/><span>Notes</span></button>
       <div className="navrail-spacer" aria-hidden="true"/>
       <button type="button" className="nav-pin-toggle" aria-pressed={navLabelsPinned} title={navLabelsPinned ? 'Unpin navigation names' : 'Pin navigation names'} aria-label={navLabelsPinned ? 'Unpin navigation names' : 'Pin navigation names'} onClick={toggleNavLabels}>{navLabelsPinned ? <Pin size={18}/> : <PinOff size={18}/>}<span>{navLabelsPinned ? 'Unpin names' : 'Pin names'}</span></button>
@@ -339,11 +419,11 @@ function App() {
       {error && <div className="error-banner"><AlertTriangle size={15}/><span>{error}</span><button onClick={() => setError('')}><X size={14}/></button></div>}
       {!project ? <section className="welcome">
         <div className="welcome-content">
-          <span className="eyebrow">PRIVATE · LOCAL · OFFLINE</span>
+          <span className="eyebrow">LOCAL-FIRST · OPTIONAL AI · OFFLINE</span>
           <h1>See your codebase<br/>as an <em>architecture.</em></h1>
-          <p>Open a project folder. CodeAtlas maps modules, dependencies, tests, TODOs, and architecture decisions—without uploading a single file.</p>
+          <p>Open a project folder. CodeAtlas maps modules, dependencies, tests, TODOs, and architecture decisions locally. Optional AI Studio can use readable project context only when you explicitly send a request.</p>
           <button className="primary" onClick={openDirectory} disabled={loading}><FolderOpen size={17}/>Open local project</button>
-          <div className="trust-row"><span><ShieldCheck size={14}/>Nothing leaves your browser</span><span><Code2 size={14}/>No account required</span></div>
+          <div className="trust-row"><span><ShieldCheck size={14}/>Local by default</span><span><Code2 size={14}/>No account required</span></div>
         </div>
       </section> : <section className={`workspace ${view === 'graph' ? 'workspace-graph' : 'workspace-content'}`}>
         <div className="workspace-head">
@@ -353,7 +433,7 @@ function App() {
         </div>
         {view === 'graph' && <div className="workspace-body"><GraphCanvas project={project} selected={selected} onSelect={setSelected} onOpen={openGraphFile} onOpenFolder={openGraphFolder} onScopeChange={changeGraphFolder} onMoveNode={moveGraphNode} focusRequest={focusRequest} folderScope={folderScope} query={query}/><Inspector project={project} node={selectedNode} onNote={updateNote} onDeleteNote={deleteNote} onOpen={openInspectorSource} onOpenFolder={openGraphFolder} onFocus={focusGraphNode}/></div>}
         {view === 'health' && <div className="health-view">
-          <div className="health-summary"><ShieldCheck size={28}/><h2>Health & Security</h2><p>{issues.length === 0 ? 'No automated findings.' : `${issues.length} findings worth reviewing.`}</p></div>
+          <div className="health-summary"><ShieldCheck size={28}/><h2>Health & Security</h2><p>{issues.length === 0 ? 'No automated findings.' : `${issues.length} findings worth reviewing.`}</p><button type="button" className={`ai-settings-trigger${aiApiKey ? ' is-configured' : ''}`} onClick={() => setAiSettingsOpen(true)}><Sparkles size={14}/>{aiApiKey ? 'AI ready · key settings' : 'Set up AI fixes'}</button></div>
           <div className="health-tabs">
             <button className={healthFilter === 'all' ? 'active' : ''} onClick={() => setHealthFilter('all')}><Wrench size={13}/>All findings</button>
             <button className={healthFilter === 'errors' ? 'active' : ''} onClick={() => setHealthFilter('errors')}><Bug size={13}/>Bugs & Errors</button>
@@ -361,31 +441,45 @@ function App() {
             <button className={healthFilter === 'maintenance' ? 'active' : ''} onClick={() => setHealthFilter('maintenance')}><Wrench size={13}/>Maintenance</button>
           </div>
           {healthFilter === 'security' && <div className="security-guidance"><LockKeyhole size={17}/><div><strong>How to review security matches</strong><p>These are local pattern matches, not proof of a breach. Confirm the surrounding code; if a live credential is exposed, revoke or rotate it and review its access. Credential-like values and likely personal data are redacted in source snippets. False positives are possible.</p></div></div>}
-          <div className="issue-grid">{visibleIssues.map((issue,index) => <button key={`${issue.path}-${issue.type}-${issue.label}-${index}`} className={`severity-${issue.severity}`} title={issue.snippet || issue.detail} onClick={() => { setSelected(issue.path || null); setOpenFile(issue.path || null); setOpenLine(issue.line || null) }}><AlertTriangle size={15}/><div className="issue-copy"><strong>{issue.label}</strong><span>{issue.detail}</span>{issue.explanation && <p>{issue.explanation}</p>}{issue.recommendation && <p className="issue-recommendation"><b>Recommended:</b> {issue.recommendation}</p>}{issue.line && <code>Line {issue.line}: {issue.snippet}</code>}</div></button>)}</div>
+          <div className="issue-grid">{visibleIssues.map((issue,index) => {
+            const source = project.files.find(file => file.path === issue.path)
+            return <article key={`${issue.path}-${issue.type}-${issue.label}-${index}`} className={`issue-card severity-${issue.severity}`}>
+              <button type="button" className="issue-card-main" title={issue.snippet || issue.detail} onClick={() => { setSelected(issue.path || null); setOpenFile(issue.path || null); setOpenLine(issue.line || null) }}>
+                <AlertTriangle size={15}/><div className="issue-copy"><strong>{issue.label}</strong><span>{issue.detail}</span>{issue.explanation && <p>{issue.explanation}</p>}{issue.recommendation && <p className="issue-recommendation"><b>Recommended:</b> {issue.recommendation}</p>}{issue.line && <code>Line {issue.line}: {issue.snippet}</code>}</div>
+              </button>
+              {issue.path && <div className="issue-card-actions"><button type="button" disabled={!source?.readable} title={!source?.readable ? 'This source file is not available as readable text.' : aiApiKey ? 'Ask AI to propose a fix for this finding' : 'Add your OpenAI API key to use AI fixes'} onClick={() => {
+                if (!aiApiKey) setAiSettingsOpen(true)
+                else setAiFixIssue(issue)
+              }}><Sparkles size={13}/>{aiApiKey ? 'Ask AI to propose a fix' : 'Set up AI fixes'}</button></div>}
+            </article>
+          })}</div>
           {visibleIssues.length === 0 && <div className="empty-notes"><ShieldCheck size={24}/><span>No findings in this category.</span></div>}
         </div>}
         {view === 'notes' && <div className="notes-view"><h2>Architecture notes</h2><p>Decision records and implementation context attached to modules.</p>{Object.entries(project.notes).filter(([,note]) => note).map(([path,note]) => <article className="note-card" key={path}><button type="button" className="note-card-open" onClick={() => { const target = project.nodes.find(node => node.path === path); const targetId = target?.id || (path === '' ? 'folder:' : null); setFolderScope(null); if (targetId) focusGraphNode(targetId); setQuery(''); setOpenFile(null); setOpenLine(null); setView('graph') }}><code>{path || project.name}</code><span>{note}</span></button><button type="button" className="note-card-delete" onClick={() => deleteNote(path)} aria-label={`Delete note for ${path || project.name}`} title="Delete note"><Trash2 size={14}/></button></article>)}{Object.values(project.notes).every(note => !note) && <div className="empty-notes"><StickyNote size={24}/><span>Select a module in the graph and add its first architecture note.</span></div>}</div>}
+        {view === 'ai' && <AiStudio apiKey={aiApiKey} project={project} issues={issues} turns={aiChatTurns} onTurnsChange={setAiChatTurns} onOpenSettings={() => setAiSettingsOpen(true)} onApplyChanges={applyAiChanges}/>}
         {isDeveloperView(view) && <DeveloperView view={view} project={project} selectedPath={selectedNode?.kind === 'file' ? selectedNode.path : null} onOpenSource={openDeveloperSource} onUpdateTodo={updateTodoWorkflow}/>}
       </section>}
       {openSourceFile && <CodeViewer file={openSourceFile} line={openLine} onClose={() => { setOpenFile(null); setOpenLine(null) }}/>}
       {guideOpen && <OnboardingGuide projectReady={!!project} onClose={closeGuide}/>}
+      {aiSettingsOpen && <AiSettingsDialog hasKey={Boolean(aiApiKey)} onSave={setAiApiKey} onClear={() => setAiApiKey('')} onClose={() => setAiSettingsOpen(false)}/>}
+      {aiFixIssue && aiFixSource && project && <AiFixDialog apiKey={aiApiKey} issue={aiFixIssue} source={aiFixSource} project={project} onApply={content => applyAiFix(aiFixSource.path, content)} onClose={() => setAiFixIssue(null)}/>}
     </main>
     <section className="seo-guide" aria-labelledby="seo-guide-title">
       <div>
         <span className="eyebrow">CODEBASE VISUALIZATION</span>
-        <h2 id="seo-guide-title">A private codebase map and dependency graph</h2>
+        <h2 id="seo-guide-title">A local-first codebase map with optional AI Studio</h2>
         <p>CodeAtlas is a free, browser-based codebase visualization tool for developers who want to understand how a project is organized. Turn a repository’s folders and source files into an interactive architecture map, trace module dependencies, and search full file paths—including projects with many files named <code>index.html</code>.</p>
         <h3>Visualize repository structure and module dependencies</h3>
         <p>Explore parent folders and their child files in a navigable project graph. Drag nodes to organize the map, zoom and pan across large codebases, or open a folder to focus on its subtree. Search by filename, folder, or path, then inspect a module or browse the Project files tree.</p>
         <h3>Review code health locally</h3>
         <p>Run a lightweight local code health review for common suspicious code patterns, security-sensitive patterns, TODO markers, large modules, and test naming gaps. Click available findings to inspect the source and jump to a relevant line. These pattern checks are informational—not a replacement for a full security audit, static-analysis suite, or project tests.</p>
-        <h3>Keep source code private in your browser</h3>
-        <p>CodeAtlas analyzes selected project files in your browser and saves project data locally so you can reopen it. It does not send project contents to an Anas Interactive server. Core workflows are tested, though that cannot guarantee error-free or secure operation in every situation. Save architecture notes with modules, export a portable project backup or report, and return to the local project map when you need a code architecture overview.</p>
+        <h3>Local-first, with optional AI</h3>
+        <p>Project scanning and storage run in your browser. If you add your own OpenAI API key and explicitly send an AI Studio message, CodeAtlas sends readable project source, health findings, TODO workflow details, your prompt, and any attached images directly to OpenAI. Recognized sensitive text is redacted, but images are not; unreadable files are excluded, and oversized project context is rejected. Individual finding fixes can also be requested. The key and chat stay in page memory only. AI changes are reviewable proposals; applying them updates CodeAtlas's saved browser copy, not the original folder. The AI does not run tests, so download changed files and run your own tests before using them.</p>
         <h3>Who is CodeAtlas for?</h3>
         <p>Use it as a codebase explorer, source-code dependency visualizer, repository structure map, or private code review companion when joining an unfamiliar project, planning a refactor, tracing file relationships, or documenting architecture. It works best with readable source files supported by the browser-based scanner.</p>
       </div>
     </section>
-    <footer><span><ShieldCheck size={13}/>Your project stays on this device</span><a href="https://anasjdev.github.io/MY_SKILLS/" target="_blank" rel="noopener noreferrer"><ExternalLink size={13}/>Built by Anas Interactive</a></footer>
+    <footer><span><ShieldCheck size={13}/>Project saved on this device</span><a href="https://anasjdev.github.io/MY_SKILLS/" target="_blank" rel="noopener noreferrer"><ExternalLink size={13}/>Built by Anas Interactive</a></footer>
   </div>
 }
 

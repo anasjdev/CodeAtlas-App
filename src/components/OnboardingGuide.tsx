@@ -43,12 +43,18 @@ const workspaceSteps: TourStep[] = [
   {
     title: 'Review health findings',
     description: 'Open Health & Security for code-pattern, security, and TODO findings. Select a finding to open its file at the relevant line.',
-    selector: '.navrail button:nth-child(2)',
+    selector: '[aria-label="Health & Security"]',
+    placement: 'right',
+  },
+  {
+    title: 'Ask about your project',
+    description: 'AI Studio can review readable project files, findings, and TODO workflow notes, or propose file changes. It sends nothing until you choose to send; review every proposed change before applying it.',
+    selector: '[aria-label="AI Studio"]',
     placement: 'right',
   },
   {
     title: 'Keep a portable backup',
-    description: 'Export your local project as JSON, Markdown, or a report. Your project stays in this browser unless you choose to export it.',
+    description: 'Export your local project as JSON, Markdown, or a report. Project data is saved in this browser by default. AI sharing is optional and happens only after you explicitly send a request.',
     selector: '[aria-label="Export JSON backup"]',
     placement: 'bottom',
   },
@@ -57,7 +63,7 @@ const workspaceSteps: TourStep[] = [
 const welcomeSteps: TourStep[] = [
   {
     title: 'Start with a local project',
-    description: 'Choose a project folder to build its file map. CodeAtlas analyzes it in your browser and does not upload your source.',
+    description: 'Choose a project folder to build its file map. Scanning stays in your browser. AI Studio is optional and sends project context to OpenAI only when you explicitly send a request.',
     selector: '.welcome .primary',
     placement: 'right',
   },
