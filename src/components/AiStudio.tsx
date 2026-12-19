@@ -1,6 +1,6 @@
-import { AlertTriangle, Check, FileText, LoaderCircle, Paperclip, Plus, Send, Sparkles, X } from 'lucide-react'
+import { AlertTriangle, Check, FileText, LoaderCircle, Paperclip, Plus, Send, Sparkles, Square, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { generateAiChatResponse, type AiChatTurn, type AiConversation, type AiFileChange } from '../aiChat'
+import { generateAiChatResponse, generateAiConversationTitle, type AiChatTurn, type AiConversation, type AiFileChange } from '../aiChat'
 import { AI_PROVIDER_LABELS, type AiAttachment, type AiProviderConfig } from '../aiProvider'
 import type { HealthIssue, ProjectData } from '../types'
 import { MarkdownMessage } from './MarkdownMessage'
@@ -13,6 +13,8 @@ type Props = {
   conversations: AiConversation[]
   activeConversationId: string | null
   onTurnsChange: (turns: AiChatTurn[]) => void
+  onEnsureConversation: () => string
+  onConversationTitleChange: (id: string, title: string) => void
   onNewConversation: () => void
   onSelectConversation: (id: string) => void
   onOpenSettings: () => void
@@ -77,7 +79,7 @@ function downloadProposal(change: AiFileChange & { content: string }) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function AiStudio({ aiConfig, project, issues, turns, conversations, activeConversationId, onTurnsChange, onNewConversation, onSelectConversation, onOpenSettings, onApplyChanges, autoSendRequest, onAutoSendConsumed }: Props) {
+export function AiStudio({ aiConfig, project, issues, turns, conversations, activeConversationId, onTurnsChange, onEnsureConversation, onConversationTitleChange, onNewConversation, onSelectConversation, onOpenSettings, onApplyChanges, autoSendRequest, onAutoSendConsumed }: Props) {
   const [prompt, setPrompt] = useState('')
   const [attachments, setAttachments] = useState<AiAttachment[]>([])
   const [loading, setLoading] = useState(false)
@@ -150,6 +152,7 @@ export function AiStudio({ aiConfig, project, issues, turns, conversations, acti
       setError('Write a prompt or attach a file before sending.')
       return
     }
+    const conversationId = onEnsureConversation()
     const userTurn: AiChatTurn = { id: createId(), role: 'user', text, attachments }
     setError('')
     setPhaseIndex(0)
@@ -159,11 +162,24 @@ export function AiStudio({ aiConfig, project, issues, turns, conversations, acti
     try {
       const result = await generateAiChatResponse(aiConfig, project, issues, [...turns, userTurn], controller.signal)
       if (!activeRef.current) return
+      if (controller.signal.aborted) {
+        onTurnsChange([...turns, userTurn, {
+          id: createId(),
+          role: 'assistant',
+          text: 'Response stopped. No changes were applied.',
+        }])
+        setPrompt('')
+        setAttachments([])
+        setError('')
+        return
+      }
+      setError('')
       const disclosure = [
         `Project context: ${result.includedFiles} readable file entries and ${result.todoReferences} TODO references were included.`,
         result.omittedContextFiles ? `${result.omittedContextFiles} readable files were not fully included to fit the request; mention a path or attach a file to focus on it.` : '',
         result.truncatedFiles ? `${result.truncatedFiles} large files were included as excerpts and cannot be safely edited until their full source is in context.` : '',
         result.omittedFiles ? `${result.omittedFiles} unreadable files were not included.` : '',
+        result.omittedMultimodalAttachments ? 'This model cannot process the image or binary attachment, so its contents were omitted. Choose a vision-capable model or describe the relevant details for image-dependent requests.' : '',
         result.omittedFindings ? `${result.omittedFindings} related health findings were omitted; ask for a specific file or issue to narrow the request.` : '',
         result.omittedTodos ? `${result.omittedTodos} TODO references were omitted.` : '',
         result.redactedValues ? `${result.redactedValues} sensitive text values were redacted.` : '',
@@ -182,16 +198,33 @@ export function AiStudio({ aiConfig, project, issues, turns, conversations, acti
         text: `${result.reply}\n\n${disclosure}`,
         changes: result.changes,
       }])
+      if (!turns.length) {
+        const titleSeed = text || attachments.map(attachment => attachment.name).join(', ') || 'New coding conversation'
+        void generateAiConversationTitle(aiConfig, titleSeed)
+          .then(title => onConversationTitleChange(conversationId, title))
+          .catch(() => onConversationTitleChange(conversationId, 'Chat title unavailable'))
+      }
       setPrompt('')
       setAttachments([])
     } catch (reason) {
       if (!activeRef.current) return
+      if (controller.signal.aborted) {
+        onTurnsChange([...turns, userTurn, {
+          id: createId(),
+          role: 'assistant',
+          text: 'Response stopped. No changes were applied.',
+        }])
+        setPrompt('')
+        setAttachments([])
+        setError('')
+        return
+      }
       setError(reason instanceof Error ? reason.message : String(reason))
     } finally {
       if (requestController.current === controller) requestController.current = null
       if (activeRef.current) setLoading(false)
     }
-  }, [aiConfig, attachments, issues, loading, onOpenSettings, onTurnsChange, project, prompt, turns])
+  }, [aiConfig, attachments, issues, loading, onEnsureConversation, onConversationTitleChange, onOpenSettings, onTurnsChange, project, prompt, turns])
 
   useEffect(() => {
     if (!autoSendRequest || submittedRequestId.current === autoSendRequest.id) return
@@ -226,14 +259,20 @@ export function AiStudio({ aiConfig, project, issues, turns, conversations, acti
             {conversations.map(conversation => <option key={conversation.id} value={conversation.id}>{conversation.title}</option>)}
           </select>
         </label>
-        <button type="button" className="ai-secondary-button" disabled={loading} onClick={onNewConversation}><Plus size={14}/>New chat</button>
+        <button type="button" className="ai-secondary-button" onClick={() => {
+          if (loading) {
+            setError('Please finish this chat before creating a new one, or press Stop to cancel the current response.')
+            return
+          }
+          onNewConversation()
+        }}><Plus size={14}/>New chat</button>
         <button type="button" className="ai-secondary-button" onClick={onOpenSettings}>{aiConfig ? 'Key settings' : 'Add API key'}</button>
       </div>
     </header>
     <div className="ai-studio-context">
       <strong>Project context on send</strong>
       <span>{project.files.filter(file => file.readable).length} readable project files · {issues.length} findings · TODOs with workflow details</span>
-      <span>Unreadable files are excluded. On send, prompt-relevant source, a bounded file inventory, related dependencies, matching notes/findings/TODOs, and your attachments go directly to {aiConfig ? AI_PROVIDER_LABELS[aiConfig.provider] : 'your selected provider'}. The AI can request additional readable project files during that request.</span>
+      <span>Unreadable files are excluded. On send, prompt-relevant source, a file inventory, related dependencies, matching notes/findings/TODOs, and your attachments go directly to {aiConfig ? AI_PROVIDER_LABELS[aiConfig.provider] : 'your selected provider'}. All readable project files can be requested on demand; the initial inventory is not an access boundary.</span>
     </div>
     <div className="ai-chat-history" aria-live="polite">
       {turns.length === 0 && <div className="ai-chat-empty"><Sparkles size={23}/><strong>What are you working on?</strong><span>Ask questions, request a code change, or attach a screenshot for context.</span></div>}
@@ -294,9 +333,9 @@ export function AiStudio({ aiConfig, project, issues, turns, conversations, acti
           <button type="button" className="ai-secondary-button" disabled={loading} onClick={() => attachmentInput.current?.click()}><Paperclip size={14}/>Attach files</button>
           <span><Paperclip size={12}/>Any file type · 5 MB each · 20 MB total</span>
         </div>
-        <button type="button" className="ai-primary-button" disabled={loading || (!aiConfig && !prompt.trim() && !attachments.length)} onClick={() => void send()}>
-          {loading ? <LoaderCircle className="ai-spinner" size={14}/> : <Send size={14}/>}Send
-        </button>
+        {loading
+          ? <button type="button" className="ai-secondary-button ai-stop-button" onClick={() => requestController.current?.abort()}><Square size={13} fill="currentColor"/>Stop</button>
+          : <button type="button" className="ai-primary-button" disabled={!aiConfig && !prompt.trim() && !attachments.length} onClick={() => void send()}><Send size={14}/>Send</button>}
       </div>
       <p className="ai-composer-note">Any file type can be selected; file support depends on the selected provider and model. Text attachments are redacted; images and binary files are not. Changes are not executed or tested and update this browser’s saved project only after you review and apply them.</p>
     </div>

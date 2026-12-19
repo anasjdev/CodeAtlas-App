@@ -144,6 +144,16 @@
   color: #fff;
 }
 
+.ai-stop-button {
+  border-color: #7f1d1d;
+  color: #fca5a5;
+}
+
+.ai-stop-button:hover:not(:disabled) {
+  border-color: #ef4444;
+  color: #fecaca;
+}
+
 .ai-primary-button {
   border-color: #7c3aed !important;
   background: #7c3aed;

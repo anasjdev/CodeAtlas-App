@@ -39,6 +39,31 @@ export type AiProviderMessage = {
   attachments?: AiAttachment[]
 }
 
+function containsMultimodalData(messages: AiProviderMessage[]) {
+  return messages.some(message => message.role === 'user'
+    && ((message.images?.length || 0) > 0
+      || (message.attachments || []).some(attachment => !!attachment.dataUrl)))
+}
+
+function withoutMultimodalData(messages: AiProviderMessage[]): AiProviderMessage[] {
+  return messages.map(message => {
+    if (message.role !== 'user') return message
+    const hasAttachments = !!message.images?.length
+      || (message.attachments || []).some(attachment => !!attachment.dataUrl)
+    if (!hasAttachments) return message
+    return {
+      ...message,
+      text: `${message.text}\n\n[The selected model rejected multimodal input. Image and binary attachments were not sent on this retry. Do not infer their contents. If the task depends on them, ask the user to choose a vision-capable model or describe the relevant details.]`,
+      images: [],
+      attachments: (message.attachments || []).filter(attachment => !attachment.dataUrl),
+    }
+  })
+}
+
+function isMultimodalUnsupportedError(message: string) {
+  return /multimodal data provided.*model does not support multimodal requests|model.{0,80}does not support.{0,40}(?:multimodal|image|vision)|(?:image|vision).{0,80}(?:unsupported|not supported|does not support)/i.test(message)
+}
+
 export function isSafeAiEndpoint(endpoint: string) {
   try {
     const url = new URL(endpoint)
@@ -58,6 +83,7 @@ type ProviderResponse = {
   stop_reason?: string
   candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string }> } }>
   error?: { message?: string } | string
+  message?: string
 }
 
 function getOpenAiCompatibleMessages(system: string, messages: AiProviderMessage[]) {
@@ -177,6 +203,7 @@ export async function requestAiJson(
   system: string,
   messages: AiProviderMessage[],
   signal?: AbortSignal,
+  onMultimodalFallback?: () => void,
 ) {
   const { provider, apiKey, model } = config
   const attachments = messages.flatMap(message => message.role === 'user' ? message.attachments || [] : [])
@@ -267,7 +294,11 @@ export async function requestAiJson(
     throw new Error(`${provider} returned an unreadable response (HTTP ${response.status}).`)
   }
   if (!response.ok) {
-    const message = typeof payload.error === 'string' ? payload.error : payload.error?.message
+    const message = typeof payload.error === 'string' ? payload.error : payload.error?.message || payload.message
+    if (message && containsMultimodalData(messages) && isMultimodalUnsupportedError(message)) {
+      onMultimodalFallback?.()
+      return requestAiJson(config, system, withoutMultimodalData(messages), signal)
+    }
     throw new Error(message || `${provider} request failed (HTTP ${response.status}).`)
   }
 
