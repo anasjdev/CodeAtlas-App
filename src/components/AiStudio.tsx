@@ -165,6 +165,7 @@ export function AiStudio({ aiConfig, project, issues, turns, onTurnsChange, onOp
         result.omittedTodos ? `${result.omittedTodos} TODO references were omitted.` : '',
         result.redactedValues ? `${result.redactedValues} sensitive text values were redacted.` : '',
         result.omittedChatTurns ? `${result.omittedChatTurns} earlier chat turns were omitted to keep the request small.` : '',
+        result.fileAccessNote,
         result.changes.length
           ? `${result.changes.length} proposed file change${result.changes.length === 1 ? '' : 's'} are ready for review.`
           : result.implementationRequested
@@ -217,7 +218,7 @@ export function AiStudio({ aiConfig, project, issues, turns, onTurnsChange, onOp
     <div className="ai-studio-context">
       <strong>Project context on send</strong>
       <span>{project.files.filter(file => file.readable).length} readable project files · {issues.length} findings · TODOs with workflow details</span>
-      <span>Unreadable files are excluded. On send, prompt-relevant source, a bounded file inventory, related dependencies, matching notes/findings/TODOs, and your attachments go directly to {aiConfig ? AI_PROVIDER_LABELS[aiConfig.provider] : 'your selected provider'}.</span>
+      <span>Unreadable files are excluded. On send, prompt-relevant source, a bounded file inventory, related dependencies, matching notes/findings/TODOs, and your attachments go directly to {aiConfig ? AI_PROVIDER_LABELS[aiConfig.provider] : 'your selected provider'}. The AI can request additional readable project files during that request.</span>
     </div>
     <div className="ai-chat-history" aria-live="polite">
       {turns.length === 0 && <div className="ai-chat-empty"><Sparkles size={23}/><strong>What are you working on?</strong><span>Ask questions, request a code change, or attach a screenshot for context.</span></div>}
