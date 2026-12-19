@@ -63,7 +63,7 @@ const workspaceSteps: TourStep[] = [
 const welcomeSteps: TourStep[] = [
   {
     title: 'Start with a local project',
-    description: 'Choose a project folder to build its file map. Scanning stays in your browser. AI Studio is optional and sends project context to OpenAI only when you explicitly send a request.',
+    description: 'Choose a project folder to build its file map. Scanning stays in your browser. AI Studio asks for a provider API key before opening and sends project context only when you explicitly send a request.',
     selector: '.welcome .primary',
     placement: 'right',
   },

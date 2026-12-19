@@ -1,10 +1,11 @@
-import { AlertTriangle, Check, ImagePlus, LoaderCircle, Paperclip, Send, Sparkles, X } from 'lucide-react'
+import { AlertTriangle, Check, FileText, LoaderCircle, Paperclip, Send, Sparkles, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { generateAiChatResponse, type AiChatTurn, type AiFileChange, type AiImageAttachment } from '../aiChat'
+import { generateAiChatResponse, type AiChatTurn, type AiFileChange } from '../aiChat'
+import { AI_PROVIDER_LABELS, type AiAttachment, type AiProviderConfig } from '../aiProvider'
 import type { HealthIssue, ProjectData } from '../types'
 
 type Props = {
-  apiKey: string
+  aiConfig: AiProviderConfig | null
   project: ProjectData
   issues: HealthIssue[]
   turns: AiChatTurn[]
@@ -13,32 +14,54 @@ type Props = {
   onApplyChanges: (changes: AiFileChange[]) => void
 }
 
-const MAX_IMAGE_SIZE = 5 * 1024 * 1024
-const MAX_TOTAL_IMAGE_SIZE = 20 * 1024 * 1024
-const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+const MAX_FILE_SIZE = 5 * 1024 * 1024
+const MAX_TOTAL_FILE_SIZE = 20 * 1024 * 1024
+const MAX_TOTAL_TEXT_SIZE = 100_000
+const PHASES = ['Thinking', 'Planning', 'Working', 'Adding', 'Fixing', 'Testing plan (not run)', 'Finishing', 'Adding final touches']
 
-function readImage(file: File): Promise<AiImageAttachment> {
+function createId() {
+  return typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+
+function readDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onerror = () => reject(new Error(`Could not read ${file.name}.`))
     reader.onload = () => {
       if (typeof reader.result !== 'string') {
-        reject(new Error(`Could not read ${file.name} as an image.`))
+        reject(new Error(`Could not read ${file.name}.`))
         return
       }
-      resolve({
-        id: createId(),
-        name: file.name,
-        mimeType: file.type,
-        dataUrl: reader.result,
-        size: file.size,
-      })
+      resolve(reader.result)
     }
     reader.readAsDataURL(file)
   })
 }
 
-function downloadProposal(change: AiFileChange) {
+function isTextFile(file: File) {
+  return file.type.startsWith('text/')
+    || /^(application\/(json|xml|javascript|typescript|yaml|x-yaml))$/.test(file.type)
+    || /\.(c|cc|cpp|css|csv|go|h|html|java|js|jsx|md|mjs|py|rb|rs|sh|sql|svg|toml|ts|tsx|txt|xml|yaml|yml)$/i.test(file.name)
+}
+
+async function readAttachment(file: File): Promise<AiAttachment> {
+  const attachment: AiAttachment = {
+    id: createId(),
+    name: file.name,
+    mimeType: file.type || 'application/octet-stream',
+    size: file.size,
+  }
+  if (file.type.startsWith('image/') || file.type === 'application/pdf' || !isTextFile(file)) {
+    attachment.dataUrl = await readDataUrl(file)
+  } else {
+    attachment.textContent = await file.text()
+  }
+  return attachment
+}
+
+function downloadProposal(change: AiFileChange & { content: string }) {
   const url = URL.createObjectURL(new Blob([change.content], { type: 'text/plain;charset=utf-8' }))
   const anchor = document.createElement('a')
   anchor.href = url
@@ -47,20 +70,15 @@ function downloadProposal(change: AiFileChange) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function createId() {
-  return typeof crypto.randomUUID === 'function'
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(36).slice(2)}`
-}
-
-export function AiStudio({ apiKey, project, issues, turns, onTurnsChange, onOpenSettings, onApplyChanges }: Props) {
+export function AiStudio({ aiConfig, project, issues, turns, onTurnsChange, onOpenSettings, onApplyChanges }: Props) {
   const [prompt, setPrompt] = useState('')
-  const [images, setImages] = useState<AiImageAttachment[]>([])
+  const [attachments, setAttachments] = useState<AiAttachment[]>([])
   const [loading, setLoading] = useState(false)
+  const [phaseIndex, setPhaseIndex] = useState(0)
   const [error, setError] = useState('')
   const [reviewingTurnId, setReviewingTurnId] = useState<string | null>(null)
   const [selectedPaths, setSelectedPaths] = useState<string[]>([])
-  const imageInput = useRef<HTMLInputElement>(null)
+  const attachmentInput = useRef<HTMLInputElement>(null)
   const activeRef = useRef(true)
   const requestController = useRef<AbortController | null>(null)
 
@@ -72,29 +90,38 @@ export function AiStudio({ apiKey, project, issues, turns, onTurnsChange, onOpen
     }
   }, [])
 
-  const addImages = async (files: FileList | File[]) => {
+  useEffect(() => {
+    if (!loading) return
+    const interval = window.setInterval(() => {
+      setPhaseIndex(index => (index + 1) % PHASES.length)
+    }, 1400)
+    return () => window.clearInterval(interval)
+  }, [loading])
+
+  const addFiles = async (files: FileList | File[]) => {
     const selectedFiles = Array.from(files)
     if (!selectedFiles.length) return
-    const invalid = selectedFiles.find(file => !ALLOWED_IMAGE_TYPES.has(file.type))
-    if (invalid) {
-      setError(`${invalid.name} is not a supported image. Use PNG, JPEG, GIF, or WebP.`)
-      return
-    }
-    const tooLarge = selectedFiles.find(file => file.size > MAX_IMAGE_SIZE)
+    const tooLarge = selectedFiles.find(file => file.size > MAX_FILE_SIZE)
     if (tooLarge) {
-      setError(`${tooLarge.name} is larger than the 5 MB per-image limit.`)
+      setError(`${tooLarge.name} is larger than the 5 MB per-file limit.`)
       return
     }
-    const combinedSize = images.reduce((total, image) => total + image.size, 0)
+    const combinedSize = attachments.reduce((total, attachment) => total + attachment.size, 0)
       + selectedFiles.reduce((total, file) => total + file.size, 0)
-    if (combinedSize > MAX_TOTAL_IMAGE_SIZE) {
-      setError('Images in one message must total 20 MB or less.')
+    if (combinedSize > MAX_TOTAL_FILE_SIZE) {
+      setError('Files in one message must total 20 MB or less.')
       return
     }
     setError('')
     try {
-      const readImages = await Promise.all(selectedFiles.map(readImage))
-      setImages(current => [...current, ...readImages])
+      const readFiles = await Promise.all(selectedFiles.map(readAttachment))
+      const textSize = attachments.reduce((total, attachment) => total + (attachment.textContent?.length || 0), 0)
+        + readFiles.reduce((total, attachment) => total + (attachment.textContent?.length || 0), 0)
+      if (textSize > MAX_TOTAL_TEXT_SIZE) {
+        setError(`Text attachments in one message must total ${MAX_TOTAL_TEXT_SIZE.toLocaleString()} characters or less.`)
+        return
+      }
+      setAttachments(current => [...current, ...readFiles])
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     }
@@ -102,22 +129,23 @@ export function AiStudio({ apiKey, project, issues, turns, onTurnsChange, onOpen
 
   const send = async () => {
     if (loading) return
-    if (!apiKey) {
+    if (!aiConfig) {
       onOpenSettings()
       return
     }
-    const text = prompt.trim() || (images.length ? 'Please analyze the attached image in the context of this project.' : '')
-    if (!text && !images.length) {
-      setError('Write a prompt or attach an image before sending.')
+    const text = prompt.trim() || (attachments.length ? 'Please analyze the attached files in the context of this project.' : '')
+    if (!text && !attachments.length) {
+      setError('Write a prompt or attach a file before sending.')
       return
     }
-    const userTurn: AiChatTurn = { id: createId(), role: 'user', text, images }
+    const userTurn: AiChatTurn = { id: createId(), role: 'user', text, attachments }
     setError('')
+    setPhaseIndex(0)
     setLoading(true)
     const controller = new AbortController()
     requestController.current = controller
     try {
-      const result = await generateAiChatResponse(apiKey, project, issues, [...turns, userTurn], controller.signal)
+      const result = await generateAiChatResponse(aiConfig, project, issues, [...turns, userTurn], controller.signal)
       if (!activeRef.current) return
       const disclosure = [
         `Project context: ${result.includedFiles} readable files and ${result.todoReferences} TODO references.`,
@@ -133,7 +161,7 @@ export function AiStudio({ apiKey, project, issues, turns, onTurnsChange, onOpen
         changes: result.changes,
       }])
       setPrompt('')
-      setImages([])
+      setAttachments([])
     } catch (reason) {
       if (!activeRef.current) return
       setError(reason instanceof Error ? reason.message : String(reason))
@@ -145,7 +173,7 @@ export function AiStudio({ apiKey, project, issues, turns, onTurnsChange, onOpen
 
   const openReview = (turn: AiChatTurn) => {
     setReviewingTurnId(turn.id)
-    setSelectedPaths((turn.changes || []).map(change => change.path))
+    setSelectedPaths((turn.changes || []).filter(change => change.operation !== 'delete').map(change => change.path))
   }
 
   const reviewingTurn = turns.find(turn => turn.id === reviewingTurnId)
@@ -154,34 +182,42 @@ export function AiStudio({ apiKey, project, issues, turns, onTurnsChange, onOpen
   return <section className="ai-studio">
     <header className="ai-studio-header">
       <div>
-        <span className="ai-studio-eyebrow"><Sparkles size={13}/>PRIVATE AI WORKSPACE</span>
+        <span className="ai-studio-eyebrow"><Sparkles size={13}/>PRIVATE AI WORKSPACE{loading && <span className="ai-thinking-status" aria-live="polite">{PHASES[phaseIndex]}</span>}</span>
         <h2>AI Studio</h2>
         <p>Ask about your code, findings, and TODOs—or propose a change across files.</p>
       </div>
-      <button type="button" className="ai-secondary-button" onClick={onOpenSettings}>{apiKey ? 'Key settings' : 'Add API key'}</button>
+      <button type="button" className="ai-secondary-button" onClick={onOpenSettings}>{aiConfig ? 'Key settings' : 'Add API key'}</button>
     </header>
     <div className="ai-studio-context">
       <strong>Project context on send</strong>
       <span>{project.files.filter(file => file.readable).length} readable files · {issues.length} findings · TODOs with workflow details</span>
-      <span>Unreadable files cannot be included. Your prompt, readable source, findings, TODO status/priority/dates/notes, and attached images go directly to OpenAI only when you send.</span>
+      <span>Unreadable project files are excluded. Your prompt, readable source, graph, notes, findings, TODO details, and attachments go directly to {aiConfig ? AI_PROVIDER_LABELS[aiConfig.provider] : 'your selected provider'} only when you send.</span>
     </div>
     <div className="ai-chat-history" aria-live="polite">
       {turns.length === 0 && <div className="ai-chat-empty"><Sparkles size={23}/><strong>What are you working on?</strong><span>Ask questions, request a code change, or attach a screenshot for context.</span></div>}
       {turns.map(turn => <article key={turn.id} className={`ai-chat-turn ai-chat-${turn.role}`}>
         <div className="ai-chat-role">{turn.role === 'user' ? 'You' : 'CodeAtlas AI'}</div>
-        {turn.images?.length ? <div className="ai-chat-images">{turn.images.map(image => <img key={image.id} src={image.dataUrl} alt={image.name}/>)}</div> : null}
+        {(turn.images?.length || turn.attachments?.length) ? <div className="ai-chat-images">{[
+          ...(turn.images || []).map(image => ({ id: image.id, name: image.name, dataUrl: image.dataUrl, mimeType: image.mimeType })),
+          ...(turn.attachments || []).map(attachment => ({ id: attachment.id, name: attachment.name, dataUrl: attachment.dataUrl, mimeType: attachment.mimeType })),
+        ].map(file => file.mimeType.startsWith('image/') && file.dataUrl
+          ? <img key={file.id} src={file.dataUrl} alt={file.name}/>
+          : <span className="ai-chat-file" key={file.id}><FileText size={14}/>{file.name}</span>)}</div> : null}
         <p>{turn.text}</p>
         {turn.role === 'assistant' && !!turn.changes?.length && <button type="button" className="ai-primary-button ai-review-proposal" onClick={() => openReview(turn)}>
-          <Check size={14}/>Review {turn.changes.length} proposed file{turn.changes.length === 1 ? '' : 's'}
+          <Check size={14}/>Review {turn.changes.length} proposed change{turn.changes.length === 1 ? '' : 's'}
         </button>}
       </article>)}
-      {loading && <div className="ai-chat-loading"><LoaderCircle className="ai-spinner" size={16}/>Reading project and asking OpenAI…</div>}
+      {loading && <div className="ai-chat-loading"><LoaderCircle className="ai-spinner" size={16}/>{PHASES[phaseIndex]}…</div>}
     </div>
     {error && <p className="ai-error" role="alert"><AlertTriangle size={14}/>{error}</p>}
     <div className="ai-composer">
-      {images.length > 0 && <div className="ai-image-attachments">{images.map(image => <div key={image.id}>
-        <img src={image.dataUrl} alt={image.name}/><span>{image.name}</span>
-        <button type="button" aria-label={`Remove ${image.name}`} onClick={() => setImages(current => current.filter(item => item.id !== image.id))}><X size={12}/></button>
+      {attachments.length > 0 && <div className="ai-image-attachments">{attachments.map(attachment => <div key={attachment.id}>
+        {attachment.mimeType.startsWith('image/') && attachment.dataUrl
+          ? <img src={attachment.dataUrl} alt={attachment.name}/>
+          : <FileText size={14}/>}
+        <span>{attachment.name}</span>
+        <button type="button" aria-label={`Remove ${attachment.name}`} onClick={() => setAttachments(current => current.filter(item => item.id !== attachment.id))}><X size={12}/></button>
       </div>)}</div>}
       <textarea
         aria-label="Message AI Studio"
@@ -190,12 +226,12 @@ export function AiStudio({ apiKey, project, issues, turns, onTurnsChange, onOpen
         onChange={event => setPrompt(event.target.value)}
         onPaste={event => {
           const pastedImages = Array.from(event.clipboardData.items)
-            .filter(item => item.kind === 'file' && item.type.startsWith('image/'))
+            .filter(item => item.kind === 'file')
             .map(item => item.getAsFile())
             .filter((file): file is File => file !== null)
           if (pastedImages.length) {
             event.preventDefault()
-            void addImages(pastedImages)
+            void addFiles(pastedImages)
           }
         }}
         onKeyDown={event => {
@@ -208,18 +244,18 @@ export function AiStudio({ apiKey, project, issues, turns, onTurnsChange, onOpen
       />
       <div className="ai-composer-footer">
         <div>
-          <input ref={imageInput} hidden type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple onChange={event => {
-            if (event.target.files) void addImages(event.target.files)
+          <input ref={attachmentInput} hidden type="file" multiple onChange={event => {
+            if (event.target.files) void addFiles(event.target.files)
             event.target.value = ''
           }}/>
-          <button type="button" className="ai-secondary-button" disabled={loading} onClick={() => imageInput.current?.click()}><ImagePlus size={14}/>Attach image</button>
-          <span><Paperclip size={12}/>PNG, JPEG, GIF, WebP · 5 MB each · paste supported</span>
+          <button type="button" className="ai-secondary-button" disabled={loading} onClick={() => attachmentInput.current?.click()}><Paperclip size={14}/>Attach files</button>
+          <span><Paperclip size={12}/>Any file type · 5 MB each · 20 MB total</span>
         </div>
-        <button type="button" className="ai-primary-button" disabled={loading || (!apiKey && !prompt.trim() && !images.length)} onClick={() => void send()}>
-          {loading ? <LoaderCircle className="ai-spinner" size={14}/> : <Send size={14}/>}Send to OpenAI
+        <button type="button" className="ai-primary-button" disabled={loading || (!aiConfig && !prompt.trim() && !attachments.length)} onClick={() => void send()}>
+          {loading ? <LoaderCircle className="ai-spinner" size={14}/> : <Send size={14}/>}Send
         </button>
       </div>
-      <p className="ai-composer-note">Sending shares project text and images with OpenAI. Recognized sensitive text is redacted; images are not. Proposed changes never run tests and only update this browser's saved copy after you review and apply them.</p>
+      <p className="ai-composer-note">Any file type can be selected; file support depends on the selected provider and model. Text attachments are redacted; images and binary files are not. Changes are not executed or tested and update this browser’s saved project only after you review and apply them.</p>
     </div>
     {reviewingTurn && <div className="ai-dialog-backdrop" onMouseDown={event => {
       if (event.target === event.currentTarget) setReviewingTurnId(null)
@@ -229,7 +265,7 @@ export function AiStudio({ apiKey, project, issues, turns, onTurnsChange, onOpen
           <div><Check size={17}/><h2 id="ai-proposal-title">Review proposed changes</h2></div>
           <button type="button" aria-label="Close proposal review" onClick={() => setReviewingTurnId(null)}><X size={17}/></button>
         </header>
-        <p className="ai-dialog-description">Select the complete file replacements you want to apply to CodeAtlas’s saved browser copy. The original project folder is never changed.</p>
+        <p className="ai-dialog-description">Review each proposed addition, replacement, or deletion. Applying changes updates CodeAtlas’s saved browser project and refreshes the graph and analysis views; the original folder on disk is not changed.</p>
         <div className="ai-proposal-list">{reviewingChanges.map(change => {
           const current = project.files.find(file => file.path === change.path)
           const checked = selectedPaths.includes(change.path)
@@ -237,19 +273,22 @@ export function AiStudio({ apiKey, project, issues, turns, onTurnsChange, onOpen
             <label><input type="checkbox" checked={checked} onChange={event => setSelectedPaths(paths => event.target.checked
               ? [...paths, change.path]
               : paths.filter(path => path !== change.path))}/><code>{change.path}</code></label>
-            <p>{change.summary}{current ? '' : ' · New file'}</p>
-            {current && <details><summary>Compare current file ({current.lines} lines)</summary><pre>{current.content}</pre></details>}
-            <details><summary>Review complete proposed file ({change.content.split(/\r?\n/).length} lines)</summary><pre>{change.content}</pre></details>
-            <button type="button" className="ai-secondary-button" onClick={() => downloadProposal(change)}>Download this file</button>
+            <p><strong>{change.operation.toUpperCase()}</strong> · {change.summary}{change.operation === 'create' ? ' · New file' : ''}</p>
+            {current?.readable && change.operation !== 'create' && <details><summary>Compare current file ({current.lines} lines)</summary><pre>{current.content}</pre></details>}
+            {current && !current.readable && change.operation !== 'create' && <p>The existing file is binary or too large to preview.</p>}
+            {change.operation === 'delete'
+              ? <p>This file will be removed from CodeAtlas’s saved project copy.</p>
+              : <details><summary>Review complete proposed file ({(change.content || '').split(/\r?\n/).length} lines)</summary><pre>{change.content}</pre></details>}
+            {change.content !== undefined && <button type="button" className="ai-secondary-button" onClick={() => downloadProposal({ ...change, content: change.content || '' })}>Download this file</button>}
           </article>
         })}</div>
-        <p className="ai-apply-note">The AI has not run or verified this code. Review every selected file, then run your tests before using the changes.</p>
+        <p className="ai-apply-note">The AI has not run or verified these changes. Review every selected item, then export/download the updated project and run your tests before using it.</p>
         <div className="ai-dialog-actions">
           <button type="button" className="ai-secondary-button" onClick={() => setReviewingTurnId(null)}>Keep as proposal</button>
           <button type="button" className="ai-primary-button" disabled={!selectedPaths.length} onClick={() => {
             onApplyChanges(reviewingChanges.filter(change => selectedPaths.includes(change.path)))
             setReviewingTurnId(null)
-          }}>Apply {selectedPaths.length} file{selectedPaths.length === 1 ? '' : 's'} to CodeAtlas copy</button>
+          }}>Apply {selectedPaths.length} change{selectedPaths.length === 1 ? '' : 's'} to CodeAtlas copy</button>
         </div>
       </section>
     </div>}

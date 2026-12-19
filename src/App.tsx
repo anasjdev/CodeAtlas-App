@@ -10,8 +10,10 @@ import { OnboardingGuide } from './components/OnboardingGuide'
 import { DeveloperView, type DeveloperViewName } from './components/DeveloperViews'
 import { buildProject, findFindingLocations, getSecurityGuidance, parseFile, readFileList } from './parser'
 import { loadProject, saveProject } from './indexedDbStorage'
+import { collectTodoItems } from './developerAnalysis'
 import type { HealthIssue, ProjectData, SourceFile, TodoWorkflowState } from './types'
 import type { AiChatTurn, AiFileChange } from './aiChat'
+import type { AiProviderConfig } from './aiProvider'
 
 const ONBOARDING_SEEN_KEY = 'codeatlas:basics-onboarding-seen'
 const NAV_LABELS_PINNED_KEY = 'codeatlas:nav-labels-pinned'
@@ -44,8 +46,9 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [view, setView] = useState<WorkspaceView>('graph')
-  const [aiApiKey, setAiApiKey] = useState('')
+  const [aiConfig, setAiConfig] = useState<AiProviderConfig | null>(null)
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false)
+  const [pendingAiStudio, setPendingAiStudio] = useState(false)
   const [aiFixIssue, setAiFixIssue] = useState<HealthIssue | null>(null)
   const [aiChatTurns, setAiChatTurns] = useState<AiChatTurn[]>([])
   const [guideOpen, setGuideOpen] = useState(false)
@@ -220,17 +223,35 @@ function App() {
       }
       changedPaths.add(normalizedPath)
       const existing = updatedFiles.get(normalizedPath)
-      if (existing && !existing.readable) {
+      if (change.operation === 'create' && existing) {
+        setError(`The proposed new file already exists: ${normalizedPath}`)
+        return
+      }
+      if (change.operation !== 'create' && !existing) {
+        setError(`The proposed ${change.operation} file does not exist: ${normalizedPath}`)
+        return
+      }
+      if (change.operation === 'update' && existing && !existing.readable) {
         setError(`The proposed change cannot replace unreadable file: ${normalizedPath}`)
         return
       }
-      updatedFiles.set(normalizedPath, parseFile(normalizedPath, change.content))
+      if (change.operation === 'delete') {
+        updatedFiles.delete(normalizedPath)
+      } else if (change.content !== undefined) {
+        updatedFiles.set(normalizedPath, parseFile(normalizedPath, change.content))
+      } else {
+        setError(`The proposed ${change.operation} is missing complete file contents: ${normalizedPath}`)
+        return
+      }
     }
-    const rebuilt = buildProject(project.name, [...updatedFiles.values()], project.folders)
+    const updatedFileList = [...updatedFiles.values()]
+    const updatedFolders = project.folders.filter(folder => updatedFileList.some(file => file.path.startsWith(`${folder}/`)))
+    const rebuilt = buildProject(project.name, updatedFileList, updatedFolders)
     const previousNodes = new Map(project.nodes.map(node => [node.id, node]))
     const newNodeIds = new Set(rebuilt.nodes.filter(node => !previousNodes.has(node.id)).map(node => node.id))
     const existingRightEdge = Math.max(0, ...project.nodes.map(node => node.x))
     let newNodeIndex = 0
+    const validTodoIds = new Set(collectTodoItems(updatedFileList).map(item => item.id))
     setProject({
       ...rebuilt,
       nodes: rebuilt.nodes.map(node => {
@@ -240,8 +261,10 @@ function App() {
         newNodeIndex += 1
         return { ...node, x: existingRightEdge + 300, y: 120 + newNodeIndex * 100 }
       }),
-      notes: project.notes,
-      todoWorkflow: project.todoWorkflow,
+      notes: Object.fromEntries(Object.entries(project.notes).filter(([path]) => (
+        path === '' || updatedFileList.some(file => file.path === path) || updatedFolders.includes(path)
+      ))),
+      todoWorkflow: Object.fromEntries(Object.entries(project.todoWorkflow || {}).filter(([id]) => validTodoIds.has(id))),
       createdAt: project.createdAt,
     })
     setSelected(null)
@@ -350,10 +373,31 @@ function App() {
       setError('Open a project to use this view.')
       return
     }
+    if (nextView === 'ai' && !aiConfig) {
+      setPendingAiStudio(true)
+      setAiSettingsOpen(true)
+      setMobileNav(false)
+      return
+    }
     setOpenFile(null)
     setOpenLine(null)
     setView(nextView)
     setMobileNav(false)
+  }
+
+  const closeAiSettings = () => {
+    setAiSettingsOpen(false)
+    setPendingAiStudio(false)
+  }
+
+  const saveAiConfig = (config: AiProviderConfig) => {
+    setAiConfig(config)
+    if (pendingAiStudio) {
+      setOpenFile(null)
+      setOpenLine(null)
+      setView('ai')
+      setPendingAiStudio(false)
+    }
   }
 
   const toggleNavLabels = () => {
@@ -433,7 +477,7 @@ function App() {
         </div>
         {view === 'graph' && <div className="workspace-body"><GraphCanvas project={project} selected={selected} onSelect={setSelected} onOpen={openGraphFile} onOpenFolder={openGraphFolder} onScopeChange={changeGraphFolder} onMoveNode={moveGraphNode} focusRequest={focusRequest} folderScope={folderScope} query={query}/><Inspector project={project} node={selectedNode} onNote={updateNote} onDeleteNote={deleteNote} onOpen={openInspectorSource} onOpenFolder={openGraphFolder} onFocus={focusGraphNode}/></div>}
         {view === 'health' && <div className="health-view">
-          <div className="health-summary"><ShieldCheck size={28}/><h2>Health & Security</h2><p>{issues.length === 0 ? 'No automated findings.' : `${issues.length} findings worth reviewing.`}</p><button type="button" className={`ai-settings-trigger${aiApiKey ? ' is-configured' : ''}`} onClick={() => setAiSettingsOpen(true)}><Sparkles size={14}/>{aiApiKey ? 'AI ready · key settings' : 'Set up AI fixes'}</button></div>
+          <div className="health-summary"><ShieldCheck size={28}/><h2>Health & Security</h2><p>{issues.length === 0 ? 'No automated findings.' : `${issues.length} findings worth reviewing.`}</p><button type="button" className={`ai-settings-trigger${aiConfig ? ' is-configured' : ''}`} onClick={() => setAiSettingsOpen(true)}><Sparkles size={14}/>{aiConfig ? 'AI ready · key settings' : 'Set up AI fixes'}</button></div>
           <div className="health-tabs">
             <button className={healthFilter === 'all' ? 'active' : ''} onClick={() => setHealthFilter('all')}><Wrench size={13}/>All findings</button>
             <button className={healthFilter === 'errors' ? 'active' : ''} onClick={() => setHealthFilter('errors')}><Bug size={13}/>Bugs & Errors</button>
@@ -447,22 +491,22 @@ function App() {
               <button type="button" className="issue-card-main" title={issue.snippet || issue.detail} onClick={() => { setSelected(issue.path || null); setOpenFile(issue.path || null); setOpenLine(issue.line || null) }}>
                 <AlertTriangle size={15}/><div className="issue-copy"><strong>{issue.label}</strong><span>{issue.detail}</span>{issue.explanation && <p>{issue.explanation}</p>}{issue.recommendation && <p className="issue-recommendation"><b>Recommended:</b> {issue.recommendation}</p>}{issue.line && <code>Line {issue.line}: {issue.snippet}</code>}</div>
               </button>
-              {issue.path && <div className="issue-card-actions"><button type="button" disabled={!source?.readable} title={!source?.readable ? 'This source file is not available as readable text.' : aiApiKey ? 'Ask AI to propose a fix for this finding' : 'Add your OpenAI API key to use AI fixes'} onClick={() => {
-                if (!aiApiKey) setAiSettingsOpen(true)
+              {issue.path && <div className="issue-card-actions"><button type="button" disabled={!source?.readable} title={!source?.readable ? 'This source file is not available as readable text.' : aiConfig ? 'Ask AI to propose a fix for this finding' : 'Add an AI provider key to use AI fixes'} onClick={() => {
+                if (!aiConfig) setAiSettingsOpen(true)
                 else setAiFixIssue(issue)
-              }}><Sparkles size={13}/>{aiApiKey ? 'Ask AI to propose a fix' : 'Set up AI fixes'}</button></div>}
+              }}><Sparkles size={13}/>{aiConfig ? 'Ask AI to propose a fix' : 'Set up AI fixes'}</button></div>}
             </article>
           })}</div>
           {visibleIssues.length === 0 && <div className="empty-notes"><ShieldCheck size={24}/><span>No findings in this category.</span></div>}
         </div>}
         {view === 'notes' && <div className="notes-view"><h2>Architecture notes</h2><p>Decision records and implementation context attached to modules.</p>{Object.entries(project.notes).filter(([,note]) => note).map(([path,note]) => <article className="note-card" key={path}><button type="button" className="note-card-open" onClick={() => { const target = project.nodes.find(node => node.path === path); const targetId = target?.id || (path === '' ? 'folder:' : null); setFolderScope(null); if (targetId) focusGraphNode(targetId); setQuery(''); setOpenFile(null); setOpenLine(null); setView('graph') }}><code>{path || project.name}</code><span>{note}</span></button><button type="button" className="note-card-delete" onClick={() => deleteNote(path)} aria-label={`Delete note for ${path || project.name}`} title="Delete note"><Trash2 size={14}/></button></article>)}{Object.values(project.notes).every(note => !note) && <div className="empty-notes"><StickyNote size={24}/><span>Select a module in the graph and add its first architecture note.</span></div>}</div>}
-        {view === 'ai' && <AiStudio apiKey={aiApiKey} project={project} issues={issues} turns={aiChatTurns} onTurnsChange={setAiChatTurns} onOpenSettings={() => setAiSettingsOpen(true)} onApplyChanges={applyAiChanges}/>}
+        {view === 'ai' && <AiStudio aiConfig={aiConfig} project={project} issues={issues} turns={aiChatTurns} onTurnsChange={setAiChatTurns} onOpenSettings={() => setAiSettingsOpen(true)} onApplyChanges={applyAiChanges}/>}
         {isDeveloperView(view) && <DeveloperView view={view} project={project} selectedPath={selectedNode?.kind === 'file' ? selectedNode.path : null} onOpenSource={openDeveloperSource} onUpdateTodo={updateTodoWorkflow}/>}
       </section>}
       {openSourceFile && <CodeViewer file={openSourceFile} line={openLine} onClose={() => { setOpenFile(null); setOpenLine(null) }}/>}
       {guideOpen && <OnboardingGuide projectReady={!!project} onClose={closeGuide}/>}
-      {aiSettingsOpen && <AiSettingsDialog hasKey={Boolean(aiApiKey)} onSave={setAiApiKey} onClear={() => setAiApiKey('')} onClose={() => setAiSettingsOpen(false)}/>}
-      {aiFixIssue && aiFixSource && project && <AiFixDialog apiKey={aiApiKey} issue={aiFixIssue} source={aiFixSource} project={project} onApply={content => applyAiFix(aiFixSource.path, content)} onClose={() => setAiFixIssue(null)}/>}
+      {aiSettingsOpen && <AiSettingsDialog config={aiConfig} onSave={saveAiConfig} onClear={() => setAiConfig(null)} onClose={closeAiSettings}/>}
+      {aiFixIssue && aiFixSource && project && aiConfig && <AiFixDialog aiConfig={aiConfig} issue={aiFixIssue} source={aiFixSource} project={project} onApply={content => applyAiFix(aiFixSource.path, content)} onClose={() => setAiFixIssue(null)}/>}
     </main>
     <section className="seo-guide" aria-labelledby="seo-guide-title">
       <div>
@@ -474,7 +518,7 @@ function App() {
         <h3>Review code health locally</h3>
         <p>Run a lightweight local code health review for common suspicious code patterns, security-sensitive patterns, TODO markers, large modules, and test naming gaps. Click available findings to inspect the source and jump to a relevant line. These pattern checks are informational—not a replacement for a full security audit, static-analysis suite, or project tests.</p>
         <h3>Local-first, with optional AI</h3>
-        <p>Project scanning and storage run in your browser. If you add your own OpenAI API key and explicitly send an AI Studio message, CodeAtlas sends readable project source, health findings, TODO workflow details, your prompt, and any attached images directly to OpenAI. Recognized sensitive text is redacted, but images are not; unreadable files are excluded, and oversized project context is rejected. Individual finding fixes can also be requested. The key and chat stay in page memory only. AI changes are reviewable proposals; applying them updates CodeAtlas's saved browser copy, not the original folder. The AI does not run tests, so download changed files and run your own tests before using them.</p>
+        <p>Project scanning and storage run in your browser. Before entering AI Studio, choose a provider and add your API key. Only when you explicitly send a request does CodeAtlas share readable project source, graph structure, notes, findings, TODO workflow details, your prompt, and supported attachments directly with OpenAI, Anthropic, Google Gemini, DeepSeek, or a custom OpenAI-compatible endpoint. Recognized sensitive text is redacted, but images and binary attachments are not; unreadable project files are excluded. Your key and chat stay in page memory only. AI additions, replacements, and deletions are reviewable proposals; applying them refreshes CodeAtlas's saved browser copy, graph, and derived views, not the original folder on disk. The AI does not run tests, so export/download changed files and run your own tests before using them.</p>
         <h3>Who is CodeAtlas for?</h3>
         <p>Use it as a codebase explorer, source-code dependency visualizer, repository structure map, or private code review companion when joining an unfamiliar project, planning a refactor, tracing file relationships, or documenting architecture. It works best with readable source files supported by the browser-based scanner.</p>
       </div>

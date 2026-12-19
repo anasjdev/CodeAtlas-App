@@ -93,7 +93,8 @@
   font-size: 10px;
 }
 
-.ai-settings-dialog input {
+.ai-settings-dialog input,
+.ai-settings-dialog select {
   width: 100%;
   height: 40px;
   border: 1px solid #3f3f46;
@@ -104,7 +105,13 @@
   font: 11px JetBrains Mono, monospace;
 }
 
-.ai-settings-dialog input:focus {
+.ai-settings-dialog select {
+  margin-bottom: 12px;
+  color: #e4e4e7;
+}
+
+.ai-settings-dialog input:focus,
+.ai-settings-dialog select:focus {
   border-color: #8b5cf6;
 }
 
@@ -452,6 +459,16 @@
   letter-spacing: .08em;
 }
 
+.ai-thinking-status {
+  margin-left: 8px;
+  border-left: 1px solid #52525b;
+  padding-left: 8px;
+  color: #ddd6fe;
+  font: 10px Inter, sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
 .ai-studio-context {
   display: grid;
   gap: 4px;
@@ -551,6 +568,17 @@
   border: 1px solid #3f3f46;
   border-radius: 5px;
   object-fit: contain;
+}
+
+.ai-chat-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid #3f3f46;
+  border-radius: 5px;
+  padding: 6px 8px;
+  color: #a1a1aa;
+  font-size: 9px;
 }
 
 .ai-chat-loading {
@@ -661,6 +689,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ai-image-attachments > div > svg {
+  flex: none;
+  color: #a78bfa;
 }
 
 .ai-image-attachments button {

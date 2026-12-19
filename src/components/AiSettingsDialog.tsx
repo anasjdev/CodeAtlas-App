@@ -1,21 +1,56 @@
 import { KeyRound, X } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
+import { AI_PROVIDER_LABELS, isSafeAiEndpoint, type AiProvider, type AiProviderConfig } from '../aiProvider'
 
 type Props = {
-  hasKey: boolean
-  onSave: (apiKey: string) => void
+  config: AiProviderConfig | null
+  onSave: (config: AiProviderConfig) => void
   onClear: () => void
   onClose: () => void
 }
 
-export function AiSettingsDialog({ hasKey, onSave, onClear, onClose }: Props) {
+const defaults: Record<AiProvider, string> = {
+  openai: 'gpt-4o-mini',
+  anthropic: 'claude-3-5-haiku-latest',
+  gemini: 'gemini-2.5-flash',
+  deepseek: 'deepseek-chat',
+  custom: '',
+}
+
+const compatibleEndpoints: Partial<Record<AiProvider, string>> = {
+  deepseek: 'https://api.deepseek.com/chat/completions',
+}
+
+export function AiSettingsDialog({ config, onSave, onClear, onClose }: Props) {
+  const [provider, setProvider] = useState<AiProvider>(config?.provider || 'openai')
+  const [model, setModel] = useState(config?.model || defaults.openai)
+  const [endpoint, setEndpoint] = useState(config?.endpoint || '')
   const [apiKey, setApiKey] = useState('')
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!apiKey.trim()) return
-    onSave(apiKey.trim())
+    const key = apiKey.trim() || (config?.provider === provider ? config.apiKey : '')
+    if (!key || !model.trim() || (provider === 'custom' && !isSafeAiEndpoint(endpoint.trim()))) return
+    onSave({
+      provider,
+      model: model.trim(),
+      apiKey: key,
+      ...(provider === 'custom' ? { endpoint: endpoint.trim() } : {}),
+    })
     onClose()
+  }
+
+  const changeProvider = (nextProvider: AiProvider) => {
+    setProvider(nextProvider)
+    setModel(defaults[nextProvider])
+    setEndpoint(compatibleEndpoints[nextProvider] || '')
+  }
+
+  const changeProviderValue = (value: string) => {
+    if (value === 'openai' || value === 'anthropic' || value === 'gemini'
+      || value === 'deepseek' || value === 'custom') {
+      changeProvider(value)
+    }
   }
 
   return <div className="ai-dialog-backdrop" onMouseDown={event => {
@@ -23,29 +58,59 @@ export function AiSettingsDialog({ hasKey, onSave, onClear, onClose }: Props) {
   }}>
     <section className="ai-dialog ai-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="ai-settings-title">
       <header className="ai-dialog-header">
-        <div><KeyRound size={17}/><h2 id="ai-settings-title">Your OpenAI API key</h2></div>
+        <div><KeyRound size={17}/><h2 id="ai-settings-title">Your AI provider key</h2></div>
         <button type="button" aria-label="Close AI settings" onClick={onClose}><X size={17}/></button>
       </header>
-      <p className="ai-dialog-description">Add your own key for AI fixes and the separate AI Studio. Requests connect directly to OpenAI using the gpt-4o-mini model.</p>
+      <p className="ai-dialog-description">Choose a provider and enter its API key. DeepSeek and other OpenAI-compatible services are supported alongside OpenAI, Anthropic, and Gemini.</p>
       <div className="ai-privacy-notice">
         <strong>Know what leaves your device</strong>
-        <p>Only when you send a request, CodeAtlas sends its context directly from your browser to OpenAI—not through CodeAtlas servers. AI Studio can send the readable source of the currently opened project, health findings, TODO/FIXME/XXX text and workflow notes, your prompt, and attached images; individual fixes send the selected finding and source file. Recognized sensitive text is redacted, but images are not. Unreadable files are excluded, and projects over the context limit are rejected. The AI cannot read CodeAtlas's own source unless you open that source project. Your key and chat stay in page memory and are forgotten when you close or refresh this tab. OpenAI may charge your account.</p>
+        <p>Only when you send a request, CodeAtlas sends the readable source of the open project, findings, TODOs, your prompt, and any attachments directly to {AI_PROVIDER_LABELS[provider]}. Recognized sensitive text is redacted, but images and binary attachments are not. The provider may charge your account. Your API key and chat stay in page memory and are forgotten when you close or refresh this tab.</p>
       </div>
       <form onSubmit={submit}>
-        <label className="ai-key-label" htmlFor="openai-api-key">API key</label>
+        <label className="ai-key-label" htmlFor="ai-provider">Provider</label>
+        <select id="ai-provider" value={provider} onChange={event => changeProviderValue(event.target.value)}>
+          <option value="openai">OpenAI</option>
+          <option value="anthropic">Anthropic Claude</option>
+          <option value="gemini">Google Gemini</option>
+          <option value="deepseek">DeepSeek</option>
+          <option value="custom">Other OpenAI-compatible API</option>
+        </select>
+        {provider === 'custom' && <>
+          <label className="ai-key-label" htmlFor="ai-endpoint">Chat Completions endpoint</label>
+          <input
+            id="ai-endpoint"
+            type="url"
+            autoComplete="url"
+            value={endpoint}
+            onChange={event => setEndpoint(event.target.value)}
+            placeholder="https://api.example.com/v1/chat/completions"
+          />
+          <p className="ai-dialog-description">Use an OpenAI Chat Completions-compatible endpoint. HTTPS is required; HTTP is allowed for localhost.</p>
+        </>}
+        <label className="ai-key-label" htmlFor="ai-model">Model</label>
         <input
-          id="openai-api-key"
+          id="ai-model"
+          type="text"
+          autoComplete="off"
+          spellCheck={false}
+          value={model}
+          onChange={event => setModel(event.target.value)}
+          placeholder={defaults[provider] || 'Enter the provider model ID'}
+        />
+        <label className="ai-key-label" htmlFor="ai-api-key">API key</label>
+        <input
+          id="ai-api-key"
           type="password"
           autoComplete="off"
           spellCheck={false}
           value={apiKey}
           onChange={event => setApiKey(event.target.value)}
-          placeholder={hasKey ? 'Key is set for this tab — enter a replacement' : 'Paste your OpenAI API key'}
+          placeholder={config?.provider === provider ? 'Key is set for this tab — leave blank to keep it' : `Paste your ${AI_PROVIDER_LABELS[provider]} API key`}
         />
         <div className="ai-dialog-actions">
-          {hasKey && <button type="button" className="ai-secondary-button" onClick={() => { onClear(); setApiKey('') }}>Forget key</button>}
+          {config && <button type="button" className="ai-secondary-button" onClick={() => { onClear(); setApiKey('') }}>Forget key</button>}
           <button type="button" className="ai-secondary-button" onClick={onClose}>Cancel</button>
-          <button type="submit" className="ai-primary-button" disabled={!apiKey.trim()}>{hasKey ? 'Replace key' : 'Use key in this tab'}</button>
+          <button type="submit" className="ai-primary-button" disabled={(!apiKey.trim() && config?.provider !== provider) || !model.trim() || (provider === 'custom' && !isSafeAiEndpoint(endpoint.trim()))}>{config ? 'Save AI settings' : 'Use key in this tab'}</button>
         </div>
       </form>
     </section>

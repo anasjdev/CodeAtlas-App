@@ -1,10 +1,11 @@
 import { AlertTriangle, Check, Download, LoaderCircle, Sparkles, X } from 'lucide-react'
 import { useState } from 'react'
 import { generateAiFix, type AiFixResult } from '../aiFix'
+import type { AiProviderConfig } from '../aiProvider'
 import type { HealthIssue, ProjectData, SourceFile } from '../types'
 
 type Props = {
-  apiKey: string
+  aiConfig: AiProviderConfig
   issue: HealthIssue
   source: SourceFile
   project: ProjectData
@@ -21,7 +22,7 @@ function downloadFile(file: SourceFile, content: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function AiFixDialog({ apiKey, issue, source, project, onApply, onClose }: Props) {
+export function AiFixDialog({ aiConfig, issue, source, project, onApply, onClose }: Props) {
   const [result, setResult] = useState<AiFixResult | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -30,7 +31,7 @@ export function AiFixDialog({ apiKey, issue, source, project, onApply, onClose }
     setLoading(true)
     setError('')
     try {
-      setResult(await generateAiFix(apiKey, issue, source, project))
+      setResult(await generateAiFix(aiConfig, issue, source, project))
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     } finally {
@@ -53,13 +54,13 @@ export function AiFixDialog({ apiKey, issue, source, project, onApply, onClose }
       {!result && <>
         <div className="ai-privacy-notice">
           <strong>Review before you send</strong>
-          <p>Clicking below sends this finding, the current file, and project TODO/FIXME/XXX references (including their status, priority, due date, and note) to OpenAI using your key. Recognized credential and personal-data patterns are redacted first. The response is a suggestion, not a verified fix.</p>
+          <p>Clicking below sends this finding, the current file, and project TODO/FIXME/XXX references (including their status, priority, due date, and note) to your selected AI provider using your key. Recognized credential and personal-data patterns are redacted first. The response is a suggestion, not a verified fix.</p>
         </div>
         {error && <p className="ai-error" role="alert"><AlertTriangle size={14}/>{error}</p>}
         <div className="ai-dialog-actions">
           <button type="button" className="ai-secondary-button" disabled={loading} onClick={onClose}>Cancel</button>
           <button type="button" className="ai-primary-button" disabled={loading} onClick={requestFix}>
-            {loading ? <><LoaderCircle className="ai-spinner" size={14}/>Asking OpenAI…</> : <><Sparkles size={14}/>Send finding and file</>}
+            {loading ? <><LoaderCircle className="ai-spinner" size={14}/>Asking AI…</> : <><Sparkles size={14}/>Send finding and file</>}
           </button>
         </div>
       </>}
