@@ -517,10 +517,31 @@ function App() {
         <p>Explore parent folders and their child files in a navigable project graph. Drag nodes to organize the map, zoom and pan across large codebases, or open a folder to focus on its subtree. Search by filename, folder, or path, then inspect a module or browse the Project files tree.</p>
         <h3>Review code health locally</h3>
         <p>Run a lightweight local code health review for common suspicious code patterns, security-sensitive patterns, TODO markers, large modules, and test naming gaps. Click available findings to inspect the source and jump to a relevant line. These pattern checks are informational—not a replacement for a full security audit, static-analysis suite, or project tests.</p>
+        <h3>Search source code and trace dependencies</h3>
+        <p>Use Code Search to find readable source by filename, folder path, language, case, or whole word. Explore direct imports and reverse dependencies to understand which modules may be affected by a change. The Project Overview summarizes languages, likely entry points, manifests, TODO markers, and file-size hotspots.</p>
         <h3>Local-first, with optional AI</h3>
         <p>Project scanning and storage run in your browser. Before entering AI Studio, choose a provider and add your API key. Only when you explicitly send a request does CodeAtlas share readable project source, graph structure, notes, findings, TODO workflow details, your prompt, and supported attachments directly with OpenAI, Anthropic, Google Gemini, DeepSeek, or a custom OpenAI-compatible endpoint. Recognized sensitive text is redacted, but images and binary attachments are not; unreadable project files are excluded. Your key and chat stay in page memory only. AI additions, replacements, and deletions are reviewable proposals; applying them refreshes CodeAtlas's saved browser copy, graph, and derived views, not the original folder on disk. The AI does not run tests, so export/download changed files and run your own tests before using them.</p>
         <h3>Who is CodeAtlas for?</h3>
         <p>Use it as a codebase explorer, source-code dependency visualizer, repository structure map, or private code review companion when joining an unfamiliar project, planning a refactor, tracing file relationships, or documenting architecture. It works best with readable source files supported by the browser-based scanner.</p>
+        <section className="seo-faq" aria-labelledby="seo-faq-title">
+          <h3 id="seo-faq-title">CodeAtlas frequently asked questions</h3>
+          <article>
+            <h4>Can I map a repository without uploading it to a server?</h4>
+            <p>Yes. CodeAtlas scans and stores the project in your browser. It sends project context to an AI provider only when you explicitly submit a request.</p>
+          </article>
+          <article>
+            <h4>What does the code dependency graph show?</h4>
+            <p>The graph maps folders, source files, containment, and recognized local imports. Dependency and Impact views help trace direct dependencies and reverse dependents.</p>
+          </article>
+          <article>
+            <h4>Can AI Studio edit my original project folder?</h4>
+            <p>No. AI Studio proposes file additions, replacements, and deletions for review. Applying them updates CodeAtlas's saved browser copy and derived graph; export the updated project to use the changes outside CodeAtlas.</p>
+          </article>
+          <article>
+            <h4>Does the Test Explorer run tests?</h4>
+            <p>No. It groups likely test files using names and paths. Run your project's test command to verify changes.</p>
+          </article>
+        </section>
       </div>
     </section>
     <footer><span><ShieldCheck size={13}/>Project saved on this device</span><a href="https://anasjdev.github.io/MY_SKILLS/" target="_blank" rel="noopener noreferrer"><ExternalLink size={13}/>Built by Anas Interactive</a></footer>

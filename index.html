@@ -10,12 +10,12 @@
     <meta name="application-name" content="CodeAtlas" />
     <meta name="author" content="Anas Interactive" />
     <meta name="robots" content="index,follow,max-image-preview:large" />
-    <meta name="description" content="Free local codebase visualization and dependency graph. Map folders and files, search source code, and review health findings in your browser. Optional AI Studio supports multiple AI providers with your own API key." />
-    <meta name="keywords" content="codebase visualization tool, codebase explorer, code architecture map, code dependency graph, source code dependency visualization, repository visualizer, project structure map, code graph tool, local code analysis, browser-based code analysis, code health scanner, source code security checker, developer tools, CodeAtlas" />
+    <meta name="description" content="Visualize repository structure, explore code dependencies, search source files, and review code health locally. Optional AI Studio supports multiple providers." />
+    <meta name="keywords" content="codebase visualization, codebase architecture map, code architecture explorer, repository dependency graph, source code dependency analyzer, project structure visualizer, source code explorer, code search by file path, browser-based code analysis, local codebase analysis, repository map, software architecture visualization, module dependency graph, code health scanner, TODO finder for code, test file explorer, local-first developer tools, AI code change proposals, CodeAtlas" />
     <link rel="canonical" href="https://anasjdev.github.io/CodeAtlas-App/" />
     <meta property="og:site_name" content="CodeAtlas" />
-    <meta property="og:title" content="CodeAtlas — Free Local Codebase Map & Dependency Graph" />
-    <meta property="og:description" content="Explore repository folders, source files, and dependencies in a local-first code graph. Optional AI Studio supports OpenAI, Anthropic, Gemini, DeepSeek, and compatible APIs with your own API key." />
+    <meta property="og:title" content="CodeAtlas — Codebase Visualization & Dependency Graph" />
+    <meta property="og:description" content="Map repository structure, explore module dependencies, search source code, and review health findings in your browser. Optional AI Studio supports multiple providers." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://anasjdev.github.io/CodeAtlas-App/" />
     <meta property="og:image" content="https://anasjdev.github.io/CodeAtlas-App/social-card.png" />
@@ -24,8 +24,8 @@
     <meta property="og:image:alt" content="CodeAtlas local codebase architecture and dependency graph explorer" />
     <meta property="og:locale" content="en_US" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="CodeAtlas — Free Local Codebase Map & Dependency Graph" />
-    <meta name="twitter:description" content="Explore repository folders, source files, and dependencies in a local-first code graph. Optional AI Studio supports OpenAI, Anthropic, Gemini, DeepSeek, and compatible APIs with your own API key." />
+    <meta name="twitter:title" content="CodeAtlas — Codebase Visualization & Dependency Graph" />
+    <meta name="twitter:description" content="Map repository structure, explore module dependencies, search source code, and review health findings in your browser. Optional AI Studio supports multiple providers." />
     <meta name="twitter:image" content="https://anasjdev.github.io/CodeAtlas-App/social-card.png" />
     <meta name="twitter:image:alt" content="CodeAtlas local codebase architecture and dependency graph explorer" />
     <script type="application/ld+json">
@@ -34,9 +34,22 @@
         "@type": "SoftwareApplication",
         "name": "CodeAtlas",
         "applicationCategory": "DeveloperApplication",
+        "applicationSubCategory": "Codebase visualization and analysis",
         "operatingSystem": "Any web browser",
         "url": "https://anasjdev.github.io/CodeAtlas-App/",
         "description": "A free, local-first codebase visualization and source-code dependency graph that maps repository folders and files, searches project structure, and reviews common code health patterns in a web browser. Optional AI Studio supports multiple AI providers with a user-supplied API key.",
+        "keywords": [
+          "codebase visualization",
+          "code architecture map",
+          "repository dependency graph",
+          "source code explorer",
+          "project structure visualizer",
+          "local code analysis",
+          "code health scanner",
+          "developer tools"
+        ],
+        "isAccessibleForFree": true,
+        "inLanguage": "en",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -48,18 +61,58 @@
           "Repository structure mapping and full-path project search",
           "Local code health, bug-pattern, TODO, test-gap, and security-pattern review",
           "Local-first browser-based source-code analysis; no project upload unless AI is explicitly requested",
-          "Optional AI Studio with user-provided API keys for OpenAI, Anthropic, Gemini, DeepSeek, and compatible providers",
+          "Optional multi-provider AI Studio with reviewable file-change proposals",
           "Architecture notes and project graph export"
         ]
       }
     </script>
-    <title>CodeAtlas — Free Local Codebase Map & Dependency Graph</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Can I map a repository without uploading it to a server?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. CodeAtlas scans and stores the project in your browser. It sends project context to an AI provider only when you explicitly submit a request."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What does the code dependency graph show?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "The graph maps folders, source files, containment, and recognized local imports. Dependency and Impact views help trace direct dependencies and reverse dependents."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can AI Studio edit my original project folder?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. AI Studio proposes file additions, replacements, and deletions for review. Applying them updates CodeAtlas's saved browser copy and derived graph; export the updated project to use the changes outside CodeAtlas."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does the Test Explorer run tests?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Test Explorer identifies likely test files heuristically, but CodeAtlas does not execute tests. Run your own test suite after applying or downloading changes."
+            }
+          }
+        ]
+      }
+    </script>
+    <title>CodeAtlas | Codebase Visualization & Dependency Graph</title>
   </head>
   <body>
     <div id="root"></div>
     <noscript>
       <main>
-        <h1>CodeAtlas — Free Local Codebase Architecture Explorer</h1>
+        <h1>CodeAtlas — Codebase Visualization & Architecture Explorer</h1>
         <p>Visualize project folders, source files, and dependencies with a private codebase graph. CodeAtlas reviews common security patterns, TODOs, errors, and test gaps locally in your browser.</p>
         <p>JavaScript is required to open and analyze a local project folder.</p>
       </main>
