@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { AlertTriangle, Archive, BarChart3, Bug, CircleHelp, Code2, Download, ExternalLink, FileJson, FileSearch, FlaskConical, FolderOpen, GitBranch, ListTodo, LockKeyhole, Menu, Network, Pin, PinOff, Search, ShieldCheck, Sparkles, StickyNote, Trash2, Wrench, X } from 'lucide-react'
 import { GraphCanvas } from './components/GraphCanvas'
 import { Inspector } from './components/Inspector'
@@ -18,10 +18,24 @@ import { usePageSeo } from './seo'
 
 const ONBOARDING_SEEN_KEY = 'codeatlas:basics-onboarding-seen'
 const NAV_LABELS_PINNED_KEY = 'codeatlas:nav-labels-pinned'
+const NAV_LABELS_PINNED_EVENT = 'codeatlas:nav-labels-pinned-change'
 type WorkspaceView = 'graph' | 'health' | 'notes' | 'ai' | DeveloperViewName
 const isDeveloperView = (view: WorkspaceView): view is DeveloperViewName => (
   view === 'dependencies' || view === 'search' || view === 'todos' || view === 'tests' || view === 'overview'
 )
+
+function subscribeNavLabelsPinned(onChange: () => void) {
+  window.addEventListener('storage', onChange)
+  window.addEventListener(NAV_LABELS_PINNED_EVENT, onChange)
+  return () => {
+    window.removeEventListener('storage', onChange)
+    window.removeEventListener(NAV_LABELS_PINNED_EVENT, onChange)
+  }
+}
+
+function getNavLabelsPinned() {
+  return localStorage.getItem(NAV_LABELS_PINNED_KEY) !== 'false'
+}
 
 const download = (name: string, content: string, type: string) => {
   const url = URL.createObjectURL(new Blob([content], { type }))
@@ -65,10 +79,10 @@ function App() {
   const [openFile, setOpenFile] = useState<string | null>(null)
   const [openLine, setOpenLine] = useState<number | null>(null)
   const [mobileNav, setMobileNav] = useState(false)
-  const [navLabelsPinned, setNavLabelsPinned] = useState(() => localStorage.getItem(NAV_LABELS_PINNED_KEY) !== 'false')
+  const navLabelsPinned = useSyncExternalStore(subscribeNavLabelsPinned, getNavLabelsPinned, () => true)
   const [focusRequest, setFocusRequest] = useState<{ id: string; revision: number } | null>(null)
   const [folderScope, setFolderScope] = useState<string | null>(null)
-  usePageSeo(view)
+  usePageSeo()
   const focusRevision = useRef(0)
   const fileInput = useRef<HTMLInputElement>(null)
   const projectImportCommitted = useRef(false)
@@ -547,7 +561,7 @@ function App() {
   const toggleNavLabels = () => {
     const next = !navLabelsPinned
     localStorage.setItem(NAV_LABELS_PINNED_KEY, String(next))
-    setNavLabelsPinned(next)
+    window.dispatchEvent(new Event(NAV_LABELS_PINNED_EVENT))
   }
 
   const openDeveloperSource = (path: string, line?: number) => {
@@ -658,8 +672,8 @@ function App() {
     <section className="seo-guide" aria-labelledby="seo-guide-title">
       <div>
         <span className="eyebrow">CODEBASE VISUALIZATION</span>
-        <h2 id="seo-guide-title">A local-first codebase map with optional AI Studio</h2>
-        <p>CodeAtlas is a free, browser-based codebase visualization tool for developers who want to understand how a project is organized. Turn a repository’s folders and source files into an interactive architecture map, trace module dependencies, and search full file paths—including projects with many files named <code>index.html</code>.</p>
+        <h2 id="seo-guide-title">Map codebase architecture, dependencies, and project health</h2>
+        <p>CodeAtlas is a free, local-first codebase architecture visualizer and dependency explorer. Map repository folders and files as an interactive graph, trace module dependencies, search source code and full paths, and inspect code health—all in your browser.</p>
         <h3>Visualize repository structure and module dependencies</h3>
         <p>Explore parent folders and their child files in a navigable project graph. Drag nodes to organize the map, zoom and pan across large codebases, or open a folder to focus on its subtree. Search by filename, folder, or path, then inspect a module or browse the Project files tree.</p>
         <h3>Review code health locally</h3>

@@ -3,15 +3,22 @@ import type { AiConversation } from './aiChat'
 import { buildProject, parseFile } from './parser'
 import type { ProjectData } from './types'
 
-const dbPromise = openDB('codeatlas', 2, {
-  upgrade(db, oldVersion) {
-    if (oldVersion < 1 && !db.objectStoreNames.contains('projects')) db.createObjectStore('projects')
-    if (oldVersion < 2 && !db.objectStoreNames.contains('aiChats')) db.createObjectStore('aiChats')
-  },
-})
+let dbPromise: ReturnType<typeof openDB> | undefined
+
+function getDb() {
+  if (!dbPromise) {
+    dbPromise = openDB('codeatlas', 2, {
+      upgrade(db, oldVersion) {
+        if (oldVersion < 1 && !db.objectStoreNames.contains('projects')) db.createObjectStore('projects')
+        if (oldVersion < 2 && !db.objectStoreNames.contains('aiChats')) db.createObjectStore('aiChats')
+      },
+    })
+  }
+  return dbPromise
+}
 
 export async function loadProject(): Promise<ProjectData | undefined> {
-  const project = await (await dbPromise).get('projects', 'current') as ProjectData | undefined
+  const project = await (await getDb()).get('projects', 'current') as ProjectData | undefined
   if (!project) return undefined
   const files = project.files.map(file => ({
       ...file,
@@ -58,13 +65,13 @@ export async function loadProject(): Promise<ProjectData | undefined> {
 }
 
 export async function saveProject(project: ProjectData) {
-  await (await dbPromise).put('projects', project, 'current')
+  await (await getDb()).put('projects', project, 'current')
 }
 
 export async function loadAiChats(): Promise<AiConversation[]> {
-  return (await (await dbPromise).getAll('aiChats')) as AiConversation[]
+  return (await (await getDb()).getAll('aiChats')) as AiConversation[]
 }
 
 export async function saveAiChat(conversation: AiConversation) {
-  await (await dbPromise).put('aiChats', conversation, conversation.id)
+  await (await getDb()).put('aiChats', conversation, conversation.id)
 }

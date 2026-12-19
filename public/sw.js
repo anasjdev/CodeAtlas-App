@@ -1,4 +1,4 @@
-const CACHE = 'codeatlas-app-v1'
+const CACHE = 'codeatlas-app-v2'
 const CORE = ['/CodeAtlas-App/', '/CodeAtlas-App/index.html', '/CodeAtlas-App/favicon.svg', '/CodeAtlas-App/manifest.webmanifest']
 
 self.addEventListener('install', event => {
