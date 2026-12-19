@@ -1,6 +1,6 @@
-import { AlertTriangle, Check, FileText, LoaderCircle, Paperclip, Send, Sparkles, X } from 'lucide-react'
+import { AlertTriangle, Check, FileText, LoaderCircle, Paperclip, Plus, Send, Sparkles, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { generateAiChatResponse, type AiChatTurn, type AiFileChange } from '../aiChat'
+import { generateAiChatResponse, type AiChatTurn, type AiConversation, type AiFileChange } from '../aiChat'
 import { AI_PROVIDER_LABELS, type AiAttachment, type AiProviderConfig } from '../aiProvider'
 import type { HealthIssue, ProjectData } from '../types'
 import { MarkdownMessage } from './MarkdownMessage'
@@ -10,7 +10,11 @@ type Props = {
   project: ProjectData
   issues: HealthIssue[]
   turns: AiChatTurn[]
+  conversations: AiConversation[]
+  activeConversationId: string | null
   onTurnsChange: (turns: AiChatTurn[]) => void
+  onNewConversation: () => void
+  onSelectConversation: (id: string) => void
   onOpenSettings: () => void
   onApplyChanges: (changes: AiFileChange[]) => void
   autoSendRequest?: { id: string; prompt: string } | null
@@ -20,7 +24,7 @@ type Props = {
 const MAX_FILE_SIZE = 5 * 1024 * 1024
 const MAX_TOTAL_FILE_SIZE = 20 * 1024 * 1024
 const MAX_TOTAL_TEXT_SIZE = 100_000
-const PHASES = ['Thinking', 'Planning', 'Working', 'Adding', 'Fixing', 'Testing plan (not run)', 'Finishing', 'Adding final touches']
+const PHASES = ['Thinking', 'Planning', 'Reading project files', 'Drafting changes', 'Editing and refining', 'Almost done', 'Adding final touches']
 
 function createId() {
   return typeof crypto.randomUUID === 'function'
@@ -73,7 +77,7 @@ function downloadProposal(change: AiFileChange & { content: string }) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function AiStudio({ aiConfig, project, issues, turns, onTurnsChange, onOpenSettings, onApplyChanges, autoSendRequest, onAutoSendConsumed }: Props) {
+export function AiStudio({ aiConfig, project, issues, turns, conversations, activeConversationId, onTurnsChange, onNewConversation, onSelectConversation, onOpenSettings, onApplyChanges, autoSendRequest, onAutoSendConsumed }: Props) {
   const [prompt, setPrompt] = useState('')
   const [attachments, setAttachments] = useState<AiAttachment[]>([])
   const [loading, setLoading] = useState(false)
@@ -97,10 +101,8 @@ export function AiStudio({ aiConfig, project, issues, turns, onTurnsChange, onOp
 
   useEffect(() => {
     if (!loading) return
-    const interval = window.setInterval(() => {
-      setPhaseIndex(index => (index + 1) % PHASES.length)
-    }, 1400)
-    return () => window.clearInterval(interval)
+    const timers = PHASES.map((_, index) => window.setTimeout(() => setPhaseIndex(index), index * 2200))
+    return () => timers.forEach(timer => window.clearTimeout(timer))
   }, [loading])
 
   useEffect(() => {
@@ -214,7 +216,19 @@ export function AiStudio({ aiConfig, project, issues, turns, onTurnsChange, onOp
         <h2>AI Studio</h2>
         <p>Ask about your code, findings, and TODOs—or propose a change across files.</p>
       </div>
-      <button type="button" className="ai-secondary-button" onClick={onOpenSettings}>{aiConfig ? 'Key settings' : 'Add API key'}</button>
+      <div className="ai-studio-header-actions">
+        <label className="ai-chat-selector">
+          <span>Saved chats</span>
+          <select aria-label="Saved AI chats" value={activeConversationId || ''} disabled={loading} onChange={event => {
+            if (event.target.value) onSelectConversation(event.target.value)
+          }}>
+            {!activeConversationId && <option value="">New chat</option>}
+            {conversations.map(conversation => <option key={conversation.id} value={conversation.id}>{conversation.title}</option>)}
+          </select>
+        </label>
+        <button type="button" className="ai-secondary-button" disabled={loading} onClick={onNewConversation}><Plus size={14}/>New chat</button>
+        <button type="button" className="ai-secondary-button" onClick={onOpenSettings}>{aiConfig ? 'Key settings' : 'Add API key'}</button>
+      </div>
     </header>
     <div className="ai-studio-context">
       <strong>Project context on send</strong>

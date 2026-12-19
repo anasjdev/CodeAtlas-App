@@ -9,10 +9,10 @@ import { AiStudio } from './components/AiStudio'
 import { OnboardingGuide } from './components/OnboardingGuide'
 import { DeveloperView, type DeveloperViewName } from './components/DeveloperViews'
 import { buildProject, findFindingLocations, getSecurityGuidance, parseFile, readFileList } from './parser'
-import { loadProject, saveProject } from './indexedDbStorage'
+import { loadAiChats, loadProject, saveAiChat, saveProject } from './indexedDbStorage'
 import { collectTodoItems } from './developerAnalysis'
 import type { HealthIssue, ProjectData, SourceFile, TodoWorkflowState } from './types'
-import type { AiChatTurn, AiFileChange } from './aiChat'
+import type { AiChatTurn, AiConversation, AiFileChange } from './aiChat'
 import type { AiProviderConfig } from './aiProvider'
 import { usePageSeo } from './seo'
 
@@ -30,6 +30,17 @@ const download = (name: string, content: string, type: string) => {
   anchor.download = name
   anchor.click()
   URL.revokeObjectURL(url)
+}
+
+const createAiConversationId = () => typeof crypto.randomUUID === 'function'
+  ? crypto.randomUUID()
+  : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+
+function getAiConversationTitle(turns: AiChatTurn[]) {
+  const firstUserTurn = turns.find(turn => turn.role === 'user')
+  const title = firstUserTurn?.text.trim().replace(/\s+/g, ' ')
+  if (!title) return firstUserTurn?.attachments?.length ? 'Attachment review' : 'New chat'
+  return title.length > 52 ? `${title.slice(0, 49)}…` : title
 }
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ({
@@ -52,6 +63,9 @@ function App() {
   const [pendingAiStudio, setPendingAiStudio] = useState(false)
   const [aiStudioAutoRequest, setAiStudioAutoRequest] = useState<{ id: string; prompt: string } | null>(null)
   const [aiFixIssue, setAiFixIssue] = useState<HealthIssue | null>(null)
+  const [aiChats, setAiChats] = useState<AiConversation[]>([])
+  const [activeAiChatId, setActiveAiChatId] = useState<string | null>(null)
+  const [aiChatsLoaded, setAiChatsLoaded] = useState(false)
   const [aiChatTurns, setAiChatTurns] = useState<AiChatTurn[]>([])
   const [guideOpen, setGuideOpen] = useState(false)
   const [healthFilter, setHealthFilter] = useState<'all' | 'errors' | 'security' | 'maintenance'>('all')
@@ -66,6 +80,7 @@ function App() {
   const fileInput = useRef<HTMLInputElement>(null)
   const projectImportCommitted = useRef(false)
   const aiSettingsSavePending = useRef(false)
+  const activeAiChatIdRef = useRef<string | null>(null)
 
   useEffect(() => {
     loadProject().then(saved => {
@@ -76,12 +91,90 @@ function App() {
   }, [])
 
   useEffect(() => {
+    let active = true
+    loadAiChats().then(chats => {
+      if (!active) return
+      const sortedChats = chats.sort((left, right) => right.updatedAt - left.updatedAt)
+      setAiChats(current => [...sortedChats, ...current.filter(chat => !sortedChats.some(saved => saved.id === chat.id))]
+        .sort((left, right) => right.updatedAt - left.updatedAt))
+      if (!activeAiChatIdRef.current) {
+        const latestChat = sortedChats[0]
+        activeAiChatIdRef.current = latestChat?.id || null
+        setActiveAiChatId(latestChat?.id || null)
+        setAiChatTurns(latestChat?.turns || [])
+      }
+      setAiChatsLoaded(true)
+    }).catch(() => {
+      if (!active) return
+      setError('Saved AI chats could not be loaded from this browser.')
+      setAiChatsLoaded(true)
+    })
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
     fileInput.current?.setAttribute('webkitdirectory', '')
   }, [])
 
   useEffect(() => {
     if (project) saveProject(project).catch(() => setError('The project could not be saved locally.'))
   }, [project])
+
+  const activeAiChat = aiChats.find(chat => chat.id === activeAiChatId)
+  useEffect(() => {
+    if (!aiChatsLoaded || !activeAiChat) return
+    saveAiChat(activeAiChat).catch(() => setError('The AI chat could not be saved in this browser.'))
+  }, [activeAiChat, aiChatsLoaded])
+
+  const startNewAiChat = () => {
+    const now = Date.now()
+    const conversation: AiConversation = {
+      id: createAiConversationId(),
+      title: 'New chat',
+      createdAt: now,
+      updatedAt: now,
+      turns: [],
+    }
+    activeAiChatIdRef.current = conversation.id
+    setAiChats(current => [conversation, ...current])
+    setActiveAiChatId(conversation.id)
+    setAiChatTurns([])
+  }
+
+  const selectAiChat = (id: string) => {
+    const conversation = aiChats.find(chat => chat.id === id)
+    if (!conversation) return
+    activeAiChatIdRef.current = id
+    setActiveAiChatId(id)
+    setAiChatTurns(conversation.turns)
+  }
+
+  const updateAiChatTurns = (turns: AiChatTurn[]) => {
+    let id = activeAiChatIdRef.current
+    if (!id) {
+      id = createAiConversationId()
+      activeAiChatIdRef.current = id
+      setActiveAiChatId(id)
+    }
+    const chatId = id
+    const updatedAt = Date.now()
+    setAiChatTurns(turns)
+    setAiChats(current => {
+      const previous = current.find(chat => chat.id === chatId)
+      const title = previous && previous.title !== 'New chat'
+        ? previous.title
+        : getAiConversationTitle(turns)
+      const conversation: AiConversation = {
+        id: chatId,
+        title,
+        createdAt: previous?.createdAt || updatedAt,
+        updatedAt,
+        turns,
+      }
+      return [conversation, ...current.filter(chat => chat.id !== chatId)]
+        .sort((left, right) => right.updatedAt - left.updatedAt)
+    })
+  }
 
   const importFiles = async (files: SourceFile[], projectName?: string, folders: string[] = []) => {
     if (!files.length && !folders.length) {
@@ -96,7 +189,7 @@ function App() {
       projectImportCommitted.current = true
       setProject(nextProject)
       setSelected(null)
-      setAiChatTurns([])
+      startNewAiChat()
       setFocusRequest(null)
       setFolderScope(null)
       setQuery('')
@@ -539,7 +632,9 @@ function App() {
           {visibleIssues.length === 0 && <div className="empty-notes"><ShieldCheck size={24}/><span>No findings in this category.</span></div>}
         </div>}
         {view === 'notes' && <div className="notes-view"><h2>Architecture notes</h2><p>Decision records and implementation context attached to modules.</p>{Object.entries(project.notes).filter(([,note]) => note).map(([path,note]) => <article className="note-card" key={path}><button type="button" className="note-card-open" onClick={() => { const target = project.nodes.find(node => node.path === path); const targetId = target?.id || (path === '' ? 'folder:' : null); setFolderScope(null); if (targetId) focusGraphNode(targetId); setQuery(''); setOpenFile(null); setOpenLine(null); setView('graph') }}><code>{path || project.name}</code><span>{note}</span></button><button type="button" className="note-card-delete" onClick={() => deleteNote(path)} aria-label={`Delete note for ${path || project.name}`} title="Delete note"><Trash2 size={14}/></button></article>)}{Object.values(project.notes).every(note => !note) && <div className="empty-notes"><StickyNote size={24}/><span>Select a module in the graph and add its first architecture note.</span></div>}</div>}
-        {view === 'ai' && <AiStudio aiConfig={aiConfig} project={project} issues={issues} turns={aiChatTurns} onTurnsChange={setAiChatTurns} onOpenSettings={() => setAiSettingsOpen(true)} onApplyChanges={applyAiChanges} autoSendRequest={aiStudioAutoRequest} onAutoSendConsumed={() => setAiStudioAutoRequest(null)}/>}
+        {view === 'ai' && (aiChatsLoaded
+          ? <AiStudio key={activeAiChatId || 'new-chat'} aiConfig={aiConfig} project={project} issues={issues} turns={aiChatTurns} conversations={aiChats} activeConversationId={activeAiChatId} onTurnsChange={updateAiChatTurns} onNewConversation={startNewAiChat} onSelectConversation={selectAiChat} onOpenSettings={() => setAiSettingsOpen(true)} onApplyChanges={applyAiChanges} autoSendRequest={aiStudioAutoRequest} onAutoSendConsumed={() => setAiStudioAutoRequest(null)}/>
+          : <div className="ai-chat-loading" role="status">Loading saved AI chats…</div>)}
         {isDeveloperView(view) && <DeveloperView view={view} project={project} selectedPath={selectedNode?.kind === 'file' ? selectedNode.path : null} onOpenSource={openDeveloperSource} onUpdateTodo={updateTodoWorkflow}/>}
       </section>}
       {openSourceFile && <CodeViewer file={openSourceFile} line={openLine} onClose={() => { setOpenFile(null); setOpenLine(null) }}/>}
@@ -559,7 +654,7 @@ function App() {
         <h3>Search source code and trace dependencies</h3>
         <p>Use Code Search to find readable source by filename, folder path, language, case, or whole word. Explore direct imports and reverse dependencies to understand which modules may be affected by a change. The Project Overview summarizes languages, likely entry points, manifests, TODO markers, and file-size hotspots.</p>
         <h3>Local-first, with optional AI</h3>
-        <p>Project scanning and storage run in your browser. Before entering AI Studio, choose a provider and add your API key. Only when you explicitly send a request does CodeAtlas share readable project source, graph structure, notes, findings, TODO workflow details, your prompt, and supported attachments directly with OpenAI, Anthropic, Google Gemini, DeepSeek, or a custom OpenAI-compatible endpoint. Recognized sensitive text is redacted, but images and binary attachments are not; unreadable project files are excluded. Your key and chat stay in page memory only. AI additions, replacements, and deletions are reviewable proposals; applying them refreshes CodeAtlas's saved browser copy, graph, and derived views, not the original folder on disk. The AI does not run tests, so export/download changed files and run your own tests before using them.</p>
+        <p>Project scanning and storage run in your browser. Before entering AI Studio, choose a provider and add your API key. Only when you explicitly send a request does CodeAtlas share readable project source, graph structure, notes, findings, TODO workflow details, your prompt, and supported attachments directly with OpenAI, Anthropic, Google Gemini, DeepSeek, or a custom OpenAI-compatible endpoint. Recognized sensitive text is redacted, but images and binary attachments are not; unreadable project files are excluded. Your API key stays in page memory only; chat history, attachments, and proposals are saved in this browser's IndexedDB database. AI additions, replacements, and deletions are reviewable proposals; applying them refreshes CodeAtlas's saved browser copy, graph, and derived views, not the original folder on disk. The AI does not run tests, so export/download changed files and run your own tests before using them.</p>
         <h3>Who is CodeAtlas for?</h3>
         <p>Use it as a codebase explorer, source-code dependency visualizer, repository structure map, or private code review companion when joining an unfamiliar project, planning a refactor, tracing file relationships, or documenting architecture. It works best with readable source files supported by the browser-based scanner.</p>
         <section className="seo-faq" aria-labelledby="seo-faq-title">

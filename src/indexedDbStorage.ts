@@ -1,10 +1,12 @@
 import { openDB } from 'idb'
+import type { AiConversation } from './aiChat'
 import { buildProject, parseFile } from './parser'
 import type { ProjectData } from './types'
 
-const dbPromise = openDB('codeatlas', 1, {
-  upgrade(db) {
-    db.createObjectStore('projects')
+const dbPromise = openDB('codeatlas', 2, {
+  upgrade(db, oldVersion) {
+    if (oldVersion < 1 && !db.objectStoreNames.contains('projects')) db.createObjectStore('projects')
+    if (oldVersion < 2 && !db.objectStoreNames.contains('aiChats')) db.createObjectStore('aiChats')
   },
 })
 
@@ -57,4 +59,12 @@ export async function loadProject(): Promise<ProjectData | undefined> {
 
 export async function saveProject(project: ProjectData) {
   await (await dbPromise).put('projects', project, 'current')
+}
+
+export async function loadAiChats(): Promise<AiConversation[]> {
+  return (await (await dbPromise).getAll('aiChats')) as AiConversation[]
+}
+
+export async function saveAiChat(conversation: AiConversation) {
+  await (await dbPromise).put('aiChats', conversation, conversation.id)
 }
