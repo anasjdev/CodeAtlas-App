@@ -1,8 +1,9 @@
 import { AlertTriangle, Check, FileText, LoaderCircle, Paperclip, Send, Sparkles, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { generateAiChatResponse, type AiChatTurn, type AiFileChange } from '../aiChat'
 import { AI_PROVIDER_LABELS, type AiAttachment, type AiProviderConfig } from '../aiProvider'
 import type { HealthIssue, ProjectData } from '../types'
+import { MarkdownMessage } from './MarkdownMessage'
 
 type Props = {
   aiConfig: AiProviderConfig | null
@@ -12,6 +13,8 @@ type Props = {
   onTurnsChange: (turns: AiChatTurn[]) => void
   onOpenSettings: () => void
   onApplyChanges: (changes: AiFileChange[]) => void
+  autoSendRequest?: { id: string; prompt: string } | null
+  onAutoSendConsumed?: () => void
 }
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024
@@ -70,7 +73,7 @@ function downloadProposal(change: AiFileChange & { content: string }) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function AiStudio({ aiConfig, project, issues, turns, onTurnsChange, onOpenSettings, onApplyChanges }: Props) {
+export function AiStudio({ aiConfig, project, issues, turns, onTurnsChange, onOpenSettings, onApplyChanges, autoSendRequest, onAutoSendConsumed }: Props) {
   const [prompt, setPrompt] = useState('')
   const [attachments, setAttachments] = useState<AiAttachment[]>([])
   const [loading, setLoading] = useState(false)
@@ -81,6 +84,8 @@ export function AiStudio({ aiConfig, project, issues, turns, onTurnsChange, onOp
   const attachmentInput = useRef<HTMLInputElement>(null)
   const activeRef = useRef(true)
   const requestController = useRef<AbortController | null>(null)
+  const submittedRequestId = useRef<string | null>(null)
+  const chatEndRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     activeRef.current = true
@@ -97,6 +102,11 @@ export function AiStudio({ aiConfig, project, issues, turns, onTurnsChange, onOp
     }, 1400)
     return () => window.clearInterval(interval)
   }, [loading])
+
+  useEffect(() => {
+    if (!turns.length && !loading) return
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [loading, turns.length])
 
   const addFiles = async (files: FileList | File[]) => {
     const selectedFiles = Array.from(files)
@@ -127,13 +137,13 @@ export function AiStudio({ aiConfig, project, issues, turns, onTurnsChange, onOp
     }
   }
 
-  const send = async () => {
+  const send = useCallback(async (promptOverride?: string) => {
     if (loading) return
     if (!aiConfig) {
       onOpenSettings()
       return
     }
-    const text = prompt.trim() || (attachments.length ? 'Please analyze the attached files in the context of this project.' : '')
+    const text = promptOverride?.trim() || prompt.trim() || (attachments.length ? 'Please analyze the attached files in the context of this project.' : '')
     if (!text && !attachments.length) {
       setError('Write a prompt or attach a file before sending.')
       return
@@ -148,10 +158,16 @@ export function AiStudio({ aiConfig, project, issues, turns, onTurnsChange, onOp
       const result = await generateAiChatResponse(aiConfig, project, issues, [...turns, userTurn], controller.signal)
       if (!activeRef.current) return
       const disclosure = [
-        `Project context: ${result.includedFiles} readable files and ${result.todoReferences} TODO references.`,
+        `Project context: ${result.includedFiles} readable file entries and ${result.todoReferences} TODO references were included.`,
+        result.omittedContextFiles ? `${result.omittedContextFiles} readable files were not fully included to fit the request; mention a path or attach a file to focus on it.` : '',
+        result.truncatedFiles ? `${result.truncatedFiles} large files were included as excerpts and cannot be safely edited until their full source is in context.` : '',
         result.omittedFiles ? `${result.omittedFiles} unreadable files were not included.` : '',
+        result.omittedTodos ? `${result.omittedTodos} TODO references were omitted.` : '',
         result.redactedValues ? `${result.redactedValues} sensitive text values were redacted.` : '',
         result.omittedChatTurns ? `${result.omittedChatTurns} earlier chat turns were omitted to keep the request small.` : '',
+        result.changes.length
+          ? `${result.changes.length} proposed file change${result.changes.length === 1 ? '' : 's'} are ready for review.`
+          : 'No file changes were proposed. Ask explicitly to implement a change if you expected a code edit.',
         'The response has not been run or verified.',
       ].filter(Boolean).join(' ')
       onTurnsChange([...turns, userTurn, {
@@ -169,7 +185,15 @@ export function AiStudio({ aiConfig, project, issues, turns, onTurnsChange, onOp
       if (requestController.current === controller) requestController.current = null
       if (activeRef.current) setLoading(false)
     }
-  }
+  }, [aiConfig, attachments, issues, loading, onOpenSettings, onTurnsChange, project, prompt, turns])
+
+  useEffect(() => {
+    if (!autoSendRequest || submittedRequestId.current === autoSendRequest.id) return
+    submittedRequestId.current = autoSendRequest.id
+    setPrompt(autoSendRequest.prompt)
+    onAutoSendConsumed?.()
+    void send(autoSendRequest.prompt)
+  }, [autoSendRequest, onAutoSendConsumed, send])
 
   const openReview = (turn: AiChatTurn) => {
     setReviewingTurnId(turn.id)
@@ -190,8 +214,8 @@ export function AiStudio({ aiConfig, project, issues, turns, onTurnsChange, onOp
     </header>
     <div className="ai-studio-context">
       <strong>Project context on send</strong>
-      <span>{project.files.filter(file => file.readable).length} readable files · {issues.length} findings · TODOs with workflow details</span>
-      <span>Unreadable project files are excluded. Your prompt, readable source, graph, notes, findings, TODO details, and attachments go directly to {aiConfig ? AI_PROVIDER_LABELS[aiConfig.provider] : 'your selected provider'} only when you send.</span>
+      <span>{project.files.filter(file => file.readable).length} readable project files · {issues.length} findings · TODOs with workflow details</span>
+      <span>Unreadable files are excluded. On send, prompt-relevant source, a bounded file inventory, related dependencies, matching notes/findings/TODOs, and your attachments go directly to {aiConfig ? AI_PROVIDER_LABELS[aiConfig.provider] : 'your selected provider'}.</span>
     </div>
     <div className="ai-chat-history" aria-live="polite">
       {turns.length === 0 && <div className="ai-chat-empty"><Sparkles size={23}/><strong>What are you working on?</strong><span>Ask questions, request a code change, or attach a screenshot for context.</span></div>}
@@ -203,12 +227,13 @@ export function AiStudio({ aiConfig, project, issues, turns, onTurnsChange, onOp
         ].map(file => file.mimeType.startsWith('image/') && file.dataUrl
           ? <img key={file.id} src={file.dataUrl} alt={file.name} width="320" height="180" loading="lazy"/>
           : <span className="ai-chat-file" key={file.id}><FileText size={14}/>{file.name}</span>)}</div> : null}
-        <p>{turn.text}</p>
+        {turn.role === 'assistant' ? <MarkdownMessage text={turn.text}/> : <p className="ai-chat-message-text">{turn.text}</p>}
         {turn.role === 'assistant' && !!turn.changes?.length && <button type="button" className="ai-primary-button ai-review-proposal" onClick={() => openReview(turn)}>
           <Check size={14}/>Review {turn.changes.length} proposed change{turn.changes.length === 1 ? '' : 's'}
         </button>}
       </article>)}
       {loading && <div className="ai-chat-loading"><LoaderCircle className="ai-spinner" size={16}/>{PHASES[phaseIndex]}…</div>}
+      <div ref={chatEndRef}/>
     </div>
     {error && <p className="ai-error" role="alert"><AlertTriangle size={14}/>{error}</p>}
     <div className="ai-composer">

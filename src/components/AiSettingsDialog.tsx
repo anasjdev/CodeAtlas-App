@@ -64,7 +64,7 @@ export function AiSettingsDialog({ config, onSave, onClear, onClose }: Props) {
       <p className="ai-dialog-description">Choose a provider and enter its API key. DeepSeek and other OpenAI-compatible services are supported alongside OpenAI, Anthropic, and Gemini.</p>
       <div className="ai-privacy-notice">
         <strong>Know what leaves your device</strong>
-        <p>Only when you send a request, CodeAtlas sends the readable source of the open project, findings, TODOs, your prompt, and any attachments directly to {AI_PROVIDER_LABELS[provider]}. Recognized sensitive text is redacted, but images and binary attachments are not. The provider may charge your account. Your API key and chat stay in page memory and are forgotten when you close or refresh this tab.</p>
+        <p>Only when you send a request, CodeAtlas sends prompt-relevant readable source, a bounded project file inventory, related dependencies and findings, matching TODOs, your prompt, and any attachments directly to {AI_PROVIDER_LABELS[provider]}. Recognized sensitive text is redacted, but images and binary attachments are not. The provider may charge your account. Your API key and chat stay in page memory and are forgotten when you close or refresh this tab.</p>
       </div>
       <form onSubmit={submit}>
         <label className="ai-key-label" htmlFor="ai-provider">Provider</label>

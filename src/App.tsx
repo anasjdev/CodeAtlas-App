@@ -50,6 +50,7 @@ function App() {
   const [aiConfig, setAiConfig] = useState<AiProviderConfig | null>(null)
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false)
   const [pendingAiStudio, setPendingAiStudio] = useState(false)
+  const [aiStudioAutoRequest, setAiStudioAutoRequest] = useState<{ id: string; prompt: string } | null>(null)
   const [aiFixIssue, setAiFixIssue] = useState<HealthIssue | null>(null)
   const [aiChatTurns, setAiChatTurns] = useState<AiChatTurn[]>([])
   const [guideOpen, setGuideOpen] = useState(false)
@@ -64,6 +65,7 @@ function App() {
   const focusRevision = useRef(0)
   const fileInput = useRef<HTMLInputElement>(null)
   const projectImportCommitted = useRef(false)
+  const aiSettingsSavePending = useRef(false)
 
   useEffect(() => {
     loadProject().then(saved => {
@@ -185,6 +187,37 @@ function App() {
   }, [project])
 
   const visibleIssues = issues.filter(issue => healthFilter === 'all' || issue.category === healthFilter)
+  const codeErrors = issues.filter(issue => issue.category === 'errors')
+
+  const fixAllErrorsWithAi = () => {
+    if (!codeErrors.length) return
+    const findings: string[] = []
+    let findingsLength = 0
+    for (const issue of codeErrors) {
+      const finding = `- ${issue.label} | ${issue.path || 'unknown file'}${issue.line ? `:${issue.line}` : ''} | ${issue.detail}${issue.snippet ? ` | ${issue.snippet}` : ''}`
+      if (findingsLength + finding.length + 1 > 14_000) break
+      findings.push(finding)
+      findingsLength += finding.length + 1
+    }
+    const omitted = codeErrors.length - findings.length
+    const prompt = [
+      `Fix the ${findings.length} listed code health findings by proposing actual project file changes. Inspect the complete source in context, group related findings by file, and do not claim changes were applied. Changes will be reviewed before they are applied to the saved CodeAtlas copy.`,
+      omitted ? `${omitted} additional findings were not listed; prioritize the findings below and mention any remaining work.` : '',
+      '',
+      ...findings,
+    ].filter(Boolean).join('\n')
+    setAiStudioAutoRequest({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, prompt })
+    if (!aiConfig) {
+      setPendingAiStudio(true)
+      setAiSettingsOpen(true)
+      setMobileNav(false)
+      return
+    }
+    setOpenFile(null)
+    setOpenLine(null)
+    setView('ai')
+    setMobileNav(false)
+  }
 
   const applyAiFix = (path: string, content: string) => {
     if (!project || !project.files.some(file => file.path === path)) return
@@ -389,12 +422,15 @@ function App() {
 
   const closeAiSettings = () => {
     setAiSettingsOpen(false)
+    if (pendingAiStudio && !aiSettingsSavePending.current) setAiStudioAutoRequest(null)
+    aiSettingsSavePending.current = false
     setPendingAiStudio(false)
   }
 
   const saveAiConfig = (config: AiProviderConfig) => {
     setAiConfig(config)
     if (pendingAiStudio) {
+      aiSettingsSavePending.current = true
       setOpenFile(null)
       setOpenLine(null)
       setView('ai')
@@ -480,6 +516,12 @@ function App() {
         {view === 'graph' && <div className="workspace-body"><GraphCanvas project={project} selected={selected} onSelect={setSelected} onOpen={openGraphFile} onOpenFolder={openGraphFolder} onScopeChange={changeGraphFolder} onMoveNode={moveGraphNode} focusRequest={focusRequest} folderScope={folderScope} query={query}/><Inspector project={project} node={selectedNode} onNote={updateNote} onDeleteNote={deleteNote} onOpen={openInspectorSource} onOpenFolder={openGraphFolder} onFocus={focusGraphNode}/></div>}
         {view === 'health' && <div className="health-view">
           <div className="health-summary"><ShieldCheck size={28}/><h2>Health & Security</h2><p>{issues.length === 0 ? 'No automated findings.' : `${issues.length} findings worth reviewing.`}</p><button type="button" className={`ai-settings-trigger${aiConfig ? ' is-configured' : ''}`} onClick={() => setAiSettingsOpen(true)}><Sparkles size={14}/>{aiConfig ? 'AI ready · key settings' : 'Set up AI fixes'}</button></div>
+          <div className="health-ai-fix">
+            <button type="button" className="ai-primary-button" disabled={!codeErrors.length} onClick={fixAllErrorsWithAi} title="Send code health findings and relevant project context to your configured AI provider. Proposed changes require review before applying.">
+              <Sparkles size={14}/>{aiConfig ? `Fix all code errors with AI (${codeErrors.length})` : `Set up AI to fix code errors (${codeErrors.length})`}
+            </button>
+            <p>AI receives the listed code-pattern findings and relevant project context. It proposes changes for review; nothing is applied automatically.</p>
+          </div>
           <div className="health-tabs">
             <button className={healthFilter === 'all' ? 'active' : ''} onClick={() => setHealthFilter('all')}><Wrench size={13}/>All findings</button>
             <button className={healthFilter === 'errors' ? 'active' : ''} onClick={() => setHealthFilter('errors')}><Bug size={13}/>Bugs & Errors</button>
@@ -497,7 +539,7 @@ function App() {
           {visibleIssues.length === 0 && <div className="empty-notes"><ShieldCheck size={24}/><span>No findings in this category.</span></div>}
         </div>}
         {view === 'notes' && <div className="notes-view"><h2>Architecture notes</h2><p>Decision records and implementation context attached to modules.</p>{Object.entries(project.notes).filter(([,note]) => note).map(([path,note]) => <article className="note-card" key={path}><button type="button" className="note-card-open" onClick={() => { const target = project.nodes.find(node => node.path === path); const targetId = target?.id || (path === '' ? 'folder:' : null); setFolderScope(null); if (targetId) focusGraphNode(targetId); setQuery(''); setOpenFile(null); setOpenLine(null); setView('graph') }}><code>{path || project.name}</code><span>{note}</span></button><button type="button" className="note-card-delete" onClick={() => deleteNote(path)} aria-label={`Delete note for ${path || project.name}`} title="Delete note"><Trash2 size={14}/></button></article>)}{Object.values(project.notes).every(note => !note) && <div className="empty-notes"><StickyNote size={24}/><span>Select a module in the graph and add its first architecture note.</span></div>}</div>}
-        {view === 'ai' && <AiStudio aiConfig={aiConfig} project={project} issues={issues} turns={aiChatTurns} onTurnsChange={setAiChatTurns} onOpenSettings={() => setAiSettingsOpen(true)} onApplyChanges={applyAiChanges}/>}
+        {view === 'ai' && <AiStudio aiConfig={aiConfig} project={project} issues={issues} turns={aiChatTurns} onTurnsChange={setAiChatTurns} onOpenSettings={() => setAiSettingsOpen(true)} onApplyChanges={applyAiChanges} autoSendRequest={aiStudioAutoRequest} onAutoSendConsumed={() => setAiStudioAutoRequest(null)}/>}
         {isDeveloperView(view) && <DeveloperView view={view} project={project} selectedPath={selectedNode?.kind === 'file' ? selectedNode.path : null} onOpenSource={openDeveloperSource} onUpdateTodo={updateTodoWorkflow}/>}
       </section>}
       {openSourceFile && <CodeViewer file={openSourceFile} line={openLine} onClose={() => { setOpenFile(null); setOpenLine(null) }}/>}
