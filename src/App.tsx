@@ -14,6 +14,7 @@ import { collectTodoItems } from './developerAnalysis'
 import type { HealthIssue, ProjectData, SourceFile, TodoWorkflowState } from './types'
 import type { AiChatTurn, AiFileChange } from './aiChat'
 import type { AiProviderConfig } from './aiProvider'
+import { usePageSeo } from './seo'
 
 const ONBOARDING_SEEN_KEY = 'codeatlas:basics-onboarding-seen'
 const NAV_LABELS_PINNED_KEY = 'codeatlas:nav-labels-pinned'
@@ -59,6 +60,7 @@ function App() {
   const [navLabelsPinned, setNavLabelsPinned] = useState(() => localStorage.getItem(NAV_LABELS_PINNED_KEY) !== 'false')
   const [focusRequest, setFocusRequest] = useState<{ id: string; revision: number } | null>(null)
   const [folderScope, setFolderScope] = useState<string | null>(null)
+  usePageSeo(view)
   const focusRevision = useRef(0)
   const fileInput = useRef<HTMLInputElement>(null)
   const projectImportCommitted = useRef(false)
@@ -445,7 +447,7 @@ function App() {
       </div>
     </header>
     <input ref={fileInput} hidden type="file" multiple onChange={fileFallback}/>
-    <aside className={`navrail ${navLabelsPinned ? 'pinned' : ''} ${mobileNav ? 'open' : ''}`}>
+    <nav className={`navrail ${navLabelsPinned ? 'pinned' : ''} ${mobileNav ? 'open' : ''}`} aria-label="CodeAtlas workspace">
       <button title="Graph" aria-label="Graph" className={view === 'graph' ? 'active' : ''} onClick={() => navigateView('graph')}><Network size={18}/><span>Graph</span></button>
       <button title="Dependencies & Impact" aria-label="Dependencies & Impact" className={view === 'dependencies' ? 'active' : ''} onClick={() => navigateView('dependencies')}><GitBranch size={18}/><span>Dependencies &amp; Impact</span></button>
       <button title="Code Search" aria-label="Code Search" className={view === 'search' ? 'active' : ''} onClick={() => navigateView('search')}><FileSearch size={18}/><span>Code Search</span></button>
@@ -458,7 +460,7 @@ function App() {
       <div className="navrail-spacer" aria-hidden="true"/>
       <button type="button" className="nav-pin-toggle" aria-pressed={navLabelsPinned} title={navLabelsPinned ? 'Unpin navigation names' : 'Pin navigation names'} aria-label={navLabelsPinned ? 'Unpin navigation names' : 'Pin navigation names'} onClick={toggleNavLabels}>{navLabelsPinned ? <Pin size={18}/> : <PinOff size={18}/>}<span>{navLabelsPinned ? 'Unpin names' : 'Pin names'}</span></button>
       <button type="button" title="Import project" aria-label="Import project" onClick={openDirectory} disabled={loading}><FolderOpen size={18}/><span>Import</span></button>
-    </aside>
+    </nav>
     <main>
       {error && <div className="error-banner"><AlertTriangle size={15}/><span>{error}</span><button onClick={() => setError('')}><X size={14}/></button></div>}
       {!project ? <section className="welcome">

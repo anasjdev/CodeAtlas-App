@@ -201,7 +201,7 @@ export function AiStudio({ aiConfig, project, issues, turns, onTurnsChange, onOp
           ...(turn.images || []).map(image => ({ id: image.id, name: image.name, dataUrl: image.dataUrl, mimeType: image.mimeType })),
           ...(turn.attachments || []).map(attachment => ({ id: attachment.id, name: attachment.name, dataUrl: attachment.dataUrl, mimeType: attachment.mimeType })),
         ].map(file => file.mimeType.startsWith('image/') && file.dataUrl
-          ? <img key={file.id} src={file.dataUrl} alt={file.name}/>
+          ? <img key={file.id} src={file.dataUrl} alt={file.name} width="320" height="180" loading="lazy"/>
           : <span className="ai-chat-file" key={file.id}><FileText size={14}/>{file.name}</span>)}</div> : null}
         <p>{turn.text}</p>
         {turn.role === 'assistant' && !!turn.changes?.length && <button type="button" className="ai-primary-button ai-review-proposal" onClick={() => openReview(turn)}>
@@ -214,7 +214,7 @@ export function AiStudio({ aiConfig, project, issues, turns, onTurnsChange, onOp
     <div className="ai-composer">
       {attachments.length > 0 && <div className="ai-image-attachments">{attachments.map(attachment => <div key={attachment.id}>
         {attachment.mimeType.startsWith('image/') && attachment.dataUrl
-          ? <img src={attachment.dataUrl} alt={attachment.name}/>
+          ? <img src={attachment.dataUrl} alt={attachment.name} width="320" height="180" loading="lazy"/>
           : <FileText size={14}/>}
         <span>{attachment.name}</span>
         <button type="button" aria-label={`Remove ${attachment.name}`} onClick={() => setAttachments(current => current.filter(item => item.id !== attachment.id))}><X size={12}/></button>
