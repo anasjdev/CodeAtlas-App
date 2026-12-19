@@ -211,7 +211,7 @@ export function AiStudio({ aiConfig, project, issues, turns, conversations, acti
         'The response has not been run or verified.',
       ].filter(Boolean).join(' ')
       const attachmentWarning = result.omittedMultimodalAttachments
-        ? 'I could not see the attached image or binary file because this model does not support image input. Switch to a vision-capable model and resend; I have not based any changes on the omitted attachment.'
+        ? `I could not see the attached image or binary file because the selected model "${aiConfig.model}" is text-only for this request. Switch to a vision-capable model in Key settings and resend; I have not based any changes on the omitted attachment.`
         : ''
       onTurnsChange([...turns, userTurn, {
         id: createId(),
@@ -220,7 +220,7 @@ export function AiStudio({ aiConfig, project, issues, turns, conversations, acti
         changes: result.changes,
       }])
       if (result.omittedMultimodalAttachments && !result.changes.length) {
-        setError('This model could not read the uploaded image or binary file. Choose a vision-capable model in Key settings; the prompt and attachments are still ready to resend.')
+        setError(`The selected model "${aiConfig.model}" is text-only and could not read the uploaded image or binary file. Choose a vision-capable model in Key settings; the prompt and attachments are still ready to resend.`)
       } else {
         setPrompt('')
         setAttachments([])
