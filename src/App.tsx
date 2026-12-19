@@ -488,7 +488,6 @@ function App() {
           </div>
           {healthFilter === 'security' && <div className="security-guidance"><LockKeyhole size={17}/><div><strong>How to review security matches</strong><p>These are local pattern matches, not proof of a breach. Confirm the surrounding code; if a live credential is exposed, revoke or rotate it and review its access. Credential-like values and likely personal data are redacted in source snippets. False positives are possible.</p></div></div>}
           <div className="issue-grid">{visibleIssues.map((issue,index) => {
-            const source = project.files.find(file => file.path === issue.path)
             return <article key={`${issue.path}-${issue.type}-${issue.label}-${index}`} className={`issue-card severity-${issue.severity}`}>
               <button type="button" className="issue-card-main" title={issue.snippet || issue.detail} onClick={() => { setSelected(issue.path || null); setOpenFile(issue.path || null); setOpenLine(issue.line || null) }}>
                 <AlertTriangle size={15}/><div className="issue-copy"><strong>{issue.label}</strong><span>{issue.detail}</span>{issue.explanation && <p>{issue.explanation}</p>}{issue.recommendation && <p className="issue-recommendation"><b>Recommended:</b> {issue.recommendation}</p>}{issue.line && <code>Line {issue.line}: {issue.snippet}</code>}</div>
