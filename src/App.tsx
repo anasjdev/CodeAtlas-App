@@ -491,10 +491,6 @@ function App() {
               <button type="button" className="issue-card-main" title={issue.snippet || issue.detail} onClick={() => { setSelected(issue.path || null); setOpenFile(issue.path || null); setOpenLine(issue.line || null) }}>
                 <AlertTriangle size={15}/><div className="issue-copy"><strong>{issue.label}</strong><span>{issue.detail}</span>{issue.explanation && <p>{issue.explanation}</p>}{issue.recommendation && <p className="issue-recommendation"><b>Recommended:</b> {issue.recommendation}</p>}{issue.line && <code>Line {issue.line}: {issue.snippet}</code>}</div>
               </button>
-              {issue.path && <div className="issue-card-actions"><button type="button" disabled={!source?.readable} title={!source?.readable ? 'This source file is not available as readable text.' : aiConfig ? 'Ask AI to propose a fix for this finding' : 'Add an AI provider key to use AI fixes'} onClick={() => {
-                if (!aiConfig) setAiSettingsOpen(true)
-                else setAiFixIssue(issue)
-              }}><Sparkles size={13}/>{aiConfig ? 'Ask AI to propose a fix' : 'Set up AI fixes'}</button></div>}
             </article>
           })}</div>
           {visibleIssues.length === 0 && <div className="empty-notes"><ShieldCheck size={24}/><span>No findings in this category.</span></div>}
