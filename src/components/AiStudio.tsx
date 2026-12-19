@@ -167,7 +167,9 @@ export function AiStudio({ aiConfig, project, issues, turns, onTurnsChange, onOp
         result.omittedChatTurns ? `${result.omittedChatTurns} earlier chat turns were omitted to keep the request small.` : '',
         result.changes.length
           ? `${result.changes.length} proposed file change${result.changes.length === 1 ? '' : 's'} are ready for review.`
-          : 'No file changes were proposed. Ask explicitly to implement a change if you expected a code edit.',
+          : result.implementationRequested
+            ? 'The AI did not return file changes for this implementation request. Name a target file or clarify the requested behavior so it can produce a proposal.'
+            : 'No file changes were proposed. Ask for an implementation if you expected a code edit.',
         'The response has not been run or verified.',
       ].filter(Boolean).join(' ')
       onTurnsChange([...turns, userTurn, {
