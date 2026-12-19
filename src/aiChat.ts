@@ -48,6 +48,7 @@ export type AiChatResult = {
   omittedFiles: number
   omittedContextFiles: number
   truncatedFiles: number
+  omittedFindings: number
   omittedTodos: number
   omittedChatTurns: number
 }
@@ -60,6 +61,7 @@ type ProjectContextResult = {
   omittedFiles: number
   omittedContextFiles: number
   truncatedFiles: number
+  omittedFindings: number
   omittedTodos: number
   includedFilePaths: Set<string>
 }
@@ -69,6 +71,8 @@ type ParsedAiChatResponse = {
   changes: AiFileChange[]
   readFiles: string[]
 }
+
+class InvalidAiResponseError extends Error {}
 
 const GENERIC_PROMPT_TERMS = new Set([
   'about', 'across', 'after', 'also', 'analyze', 'and', 'app', 'are', 'can', 'code',
@@ -165,17 +169,17 @@ function parseAiChatResponse(responseText: string): ParsedAiChatResponse {
   if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
     const record = parsed as Record<string, unknown>
     if ('changes' in record && !Array.isArray(record.changes)) {
-      throw new Error('The AI provider returned malformed file changes. No changes were applied.')
+      throw new InvalidAiResponseError('The AI provider returned malformed file changes.')
     }
     if (typeof record.reply === 'string' && !('changes' in record)) {
       record.changes = []
     }
-    if (typeof record.reply === 'string' && !('readFiles' in record)) {
+    if (typeof record.reply === 'string' && !Array.isArray(record.readFiles)) {
       record.readFiles = []
     }
   }
 
-  if (!isAiChatResponse(parsed)) throw new Error('The AI provider returned invalid file changes. No changes were applied.')
+  if (!isAiChatResponse(parsed)) throw new InvalidAiResponseError('The AI provider returned invalid file changes.')
   return parsed
 }
 
@@ -188,6 +192,10 @@ function buildProjectContext(
 ): ProjectContextResult {
   const readableFiles = project.files.filter(file => file.readable)
   const terms = promptTerms(prompt)
+  const includeErrorFindings = /\b(?:bug|bugs|error|errors|fix|health)\b/i.test(prompt)
+  const errorPaths = new Set(includeErrorFindings
+    ? issues.flatMap(issue => issue.category === 'errors' && issue.path ? [issue.path] : [])
+    : [])
   const requestedPathSet = new Set(requestedPaths)
   const retainedPathSet = new Set(retainedPaths)
   const sourceContextLimit = requestedPaths.length ? MAX_REQUESTED_SOURCE_CONTEXT_CHARS : MAX_SOURCE_CONTEXT_CHARS
@@ -195,6 +203,7 @@ function buildProjectContext(
     .map(file => ({
       file,
       relevance: (requestedPathSet.has(file.path) ? 2_000_000 : retainedPathSet.has(file.path) ? 1_000_000 : 0)
+        + (errorPaths.has(file.path) ? 1_000 : 0)
         + pathRelevance(file.path, terms)
         + (/^(readme|package\.json|pyproject\.toml|cargo\.toml|go\.mod)$/i.test(file.name) ? 2 : 0)
         + (/^(index|main|app|server)\.[^.]+$/i.test(file.name) ? 2 : 0),
@@ -290,10 +299,13 @@ function buildProjectContext(
       note: redactedNote.content,
     }
   })
-  const projectFindings = issues
-    .filter(issue => includedPaths.has(issue.path || '') || (includedPaths.size === 0 && issue.severity === 'high'))
+  const matchingIssues = issues
+    .filter(issue => includedPaths.has(issue.path || '')
+      || (includeErrorFindings && issue.category === 'errors'))
     .map(issue => ({ issue, relevance: pathRelevance(issue.path || '', terms) }))
-    .sort((left, right) => right.relevance - left.relevance)
+    .sort((left, right) => right.relevance - left.relevance
+      || (left.issue.severity === 'high' ? -1 : 0) - (right.issue.severity === 'high' ? -1 : 0))
+  const projectFindings = matchingIssues
     .slice(0, MAX_CONTEXT_FINDINGS)
     .map(({ issue }) => {
       const compact = compactIssue(issue)
@@ -325,6 +337,7 @@ function buildProjectContext(
       totalFolders: project.folders.length,
       dependencyCount: project.edges.filter(edge => edge.kind === 'dependency').length,
       findingCount: issues.length,
+      omittedFindingCount: Math.max(0, matchingIssues.length - projectFindings.length),
       todoCount: todos.length,
     },
     fileInventory: {
@@ -349,6 +362,7 @@ function buildProjectContext(
     omittedFiles: project.files.length - readableFiles.length,
     omittedContextFiles: readableFiles.length - includedFilePaths.size,
     truncatedFiles,
+    omittedFindings: Math.max(0, matchingIssues.length - projectFindings.length),
     omittedTodos: todos.length - projectTodos.length,
     includedFilePaths,
   }
@@ -443,12 +457,42 @@ export async function generateAiChatResponse(
     startContext: ProjectContextResult,
     initialFollowupMessages: AiProviderMessage[] = [],
   ) => {
+    const requestValidResponse = async (activeMessages: AiProviderMessage[]) => {
+      const responseText = await requestAiJson(config, requestSystem, activeMessages, signal)
+      try {
+        return parseAiChatResponse(responseText)
+      } catch (reason) {
+        if (!(reason instanceof InvalidAiResponseError)) throw reason
+        const repairMessages: AiProviderMessage[] = [
+          ...activeMessages,
+          { role: 'assistant', text: 'My previous response did not match the required file-change format.' },
+          {
+            role: 'user',
+            text: 'Retry the same request. Return valid JSON with exactly reply (string), changes (array), and readFiles (array). Each change needs a valid operation, relative path, summary, and complete content. Keep within the documented change-count and size limits. Use empty changes and readFiles arrays if no change is appropriate.',
+          },
+        ]
+        try {
+          return parseAiChatResponse(await requestAiJson(
+            config,
+            `${requestSystem}\n\nThe previous response was rejected because it did not match the required response schema. Return a corrected JSON object only.`,
+            repairMessages,
+            signal,
+          ))
+        } catch (retryReason) {
+          if (retryReason instanceof InvalidAiResponseError) {
+            throw new Error('The AI provider returned an unsupported file-change format twice. No changes were applied. Try a more specific request or a different model.')
+          }
+          throw retryReason
+        }
+      }
+    }
+
     let activeContext = startContext
     let followupMessages = initialFollowupMessages
     const initialMessages = buildMessages(activeContext)
     let activeMessages = [...initialMessages.messages, ...followupMessages]
     let redactedValues = initialMessages.redactedValues
-    let parsed = parseAiChatResponse(await requestAiJson(config, requestSystem, activeMessages, signal))
+    let parsed = await requestValidResponse(activeMessages)
     const loadedPaths = new Set(activeContext.includedFilePaths)
     const unavailablePaths = new Set<string>()
     const accessNotes: string[] = []
@@ -491,7 +535,7 @@ export async function generateAiChatResponse(
           { role: 'user', text: 'The full source for every requested path is already included in the CodeAtlas project context. Use that source now; do not request the same files again.' },
         ]
         activeMessages = [...buildMessages(activeContext).messages, ...followupMessages]
-        parsed = parseAiChatResponse(await requestAiJson(config, requestSystem, activeMessages, signal))
+        parsed = await requestValidResponse(activeMessages)
         continue
       }
 
@@ -531,7 +575,7 @@ export async function generateAiChatResponse(
       const rebuiltMessages = buildMessages(activeContext)
       activeMessages = [...rebuiltMessages.messages, ...followupMessages]
       redactedValues = rebuiltMessages.redactedValues
-      parsed = parseAiChatResponse(await requestAiJson(config, requestSystem, activeMessages, signal))
+      parsed = await requestValidResponse(activeMessages)
     }
 
     if (parsed.readFiles.length) {
@@ -597,6 +641,7 @@ export async function generateAiChatResponse(
     omittedFiles: activeContext.omittedFiles,
     omittedContextFiles: activeContext.omittedContextFiles,
     truncatedFiles: activeContext.truncatedFiles,
+    omittedFindings: activeContext.omittedFindings,
     omittedTodos: activeContext.omittedTodos,
     omittedChatTurns: history.length - includedTurns.length,
   }

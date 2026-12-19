@@ -162,6 +162,7 @@ export function AiStudio({ aiConfig, project, issues, turns, onTurnsChange, onOp
         result.omittedContextFiles ? `${result.omittedContextFiles} readable files were not fully included to fit the request; mention a path or attach a file to focus on it.` : '',
         result.truncatedFiles ? `${result.truncatedFiles} large files were included as excerpts and cannot be safely edited until their full source is in context.` : '',
         result.omittedFiles ? `${result.omittedFiles} unreadable files were not included.` : '',
+        result.omittedFindings ? `${result.omittedFindings} related health findings were omitted; ask for a specific file or issue to narrow the request.` : '',
         result.omittedTodos ? `${result.omittedTodos} TODO references were omitted.` : '',
         result.redactedValues ? `${result.redactedValues} sensitive text values were redacted.` : '',
         result.omittedChatTurns ? `${result.omittedChatTurns} earlier chat turns were omitted to keep the request small.` : '',
