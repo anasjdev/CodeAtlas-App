@@ -3,6 +3,10 @@ import type { GraphEdge, GraphNode, ProjectData, SourceFile } from './types'
 const ignored = new Set(['node_modules', '.git', 'dist', 'build', 'coverage', '.vite', '.next'])
 const sourceExtensions = /(?:\.(?:ts|tsx|js|jsx|mjs|cjs|py|css|scss|sass|less|html?|json|jsonc|vue|svelte|php|java|kt|kts|go|rs|c|h|cc|cpp|cxx|hpp|cs|rb|sh|bash|zsh|fish|yaml|yml|toml|ini|conf|config|xml|svg|md|mdx|graphql|gql|txt|env|npmrc)|(?:^|\/)(?:Dockerfile|Makefile|Jenkinsfile|Vagrantfile|\.gitignore|\.npmrc|\.env(?:\..*)?))$/i
 
+export function isSourceTextPath(path: string) {
+  return sourceExtensions.test(path.split(/[\\/]/).pop() || path)
+}
+
 const languageFor = (path: string): SourceFile['language'] => {
   if (/\.tsx?$/.test(path)) return 'typescript'
   if (/\.jsx?$|\.mjs$|\.cjs$/.test(path)) return 'javascript'

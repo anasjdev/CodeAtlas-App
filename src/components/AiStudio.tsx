@@ -2,6 +2,7 @@ import { AlertTriangle, Check, FileText, LoaderCircle, Paperclip, Plus, Send, Sp
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { generateAiChatResponse, generateAiConversationTitle, type AiChatTurn, type AiConversation, type AiFileChange } from '../aiChat'
 import { AI_PROVIDER_LABELS, type AiAttachment, type AiProviderConfig } from '../aiProvider'
+import { isSourceTextPath } from '../parser'
 import type { HealthIssue, ProjectData } from '../types'
 import { MarkdownMessage } from './MarkdownMessage'
 
@@ -52,7 +53,17 @@ function readDataUrl(file: File): Promise<string> {
 function isTextFile(file: File) {
   return file.type.startsWith('text/')
     || /^(application\/(json|xml|javascript|typescript|yaml|x-yaml))$/.test(file.type)
-    || /\.(c|cc|cpp|css|csv|go|h|html|java|js|jsx|md|mjs|py|rb|rs|sh|sql|svg|toml|ts|tsx|txt|xml|yaml|yml)$/i.test(file.name)
+    || isSourceTextPath(file.name)
+}
+
+function containsBinaryData(bytes: Uint8Array) {
+  const sample = bytes.subarray(0, Math.min(bytes.length, 8192))
+  if (sample.includes(0)) return true
+  let controls = 0
+  sample.forEach(byte => {
+    if (byte < 7 || (byte > 13 && byte < 32)) controls += 1
+  })
+  return sample.length > 0 && controls / sample.length > 0.1
 }
 
 async function readAttachment(file: File): Promise<AiAttachment> {
@@ -62,7 +73,14 @@ async function readAttachment(file: File): Promise<AiAttachment> {
     mimeType: file.type || 'application/octet-stream',
     size: file.size,
   }
-  if (file.type.startsWith('image/') || file.type === 'application/pdf' || !isTextFile(file)) {
+  const mimeType = attachment.mimeType.toLowerCase()
+  const isImage = mimeType.startsWith('image/') && mimeType !== 'image/svg+xml'
+  const isKnownBinary = isImage || mimeType.startsWith('audio/') || mimeType.startsWith('video/')
+    || mimeType.startsWith('font/') || mimeType === 'application/pdf' || /\.pdf$/i.test(file.name)
+  const binaryContent = !isKnownBinary && !isTextFile(file)
+    ? containsBinaryData(new Uint8Array(await file.slice(0, 8192).arrayBuffer()))
+    : isKnownBinary
+  if (binaryContent) {
     attachment.dataUrl = await readDataUrl(file)
   } else {
     attachment.textContent = await file.text()
@@ -192,20 +210,27 @@ export function AiStudio({ aiConfig, project, issues, turns, conversations, acti
             : 'No file changes were proposed. Ask for an implementation if you expected a code edit.',
         'The response has not been run or verified.',
       ].filter(Boolean).join(' ')
+      const attachmentWarning = result.omittedMultimodalAttachments
+        ? 'I could not see the attached image or binary file because this model does not support image input. Switch to a vision-capable model and resend; I have not based any changes on the omitted attachment.'
+        : ''
       onTurnsChange([...turns, userTurn, {
         id: createId(),
         role: 'assistant',
-        text: `${result.reply}\n\n${disclosure}`,
+        text: `${attachmentWarning ? `${attachmentWarning}\n\n` : ''}${result.reply}\n\n${disclosure}`,
         changes: result.changes,
       }])
+      if (result.omittedMultimodalAttachments && !result.changes.length) {
+        setError('This model could not read the uploaded image or binary file. Choose a vision-capable model in Key settings; the prompt and attachments are still ready to resend.')
+      } else {
+        setPrompt('')
+        setAttachments([])
+      }
       if (!turns.length) {
         const titleSeed = text || attachments.map(attachment => attachment.name).join(', ') || 'New coding conversation'
         void generateAiConversationTitle(aiConfig, titleSeed)
           .then(title => onConversationTitleChange(conversationId, title))
           .catch(() => onConversationTitleChange(conversationId, 'Chat title unavailable'))
       }
-      setPrompt('')
-      setAttachments([])
     } catch (reason) {
       if (!activeRef.current) return
       if (controller.signal.aborted) {
