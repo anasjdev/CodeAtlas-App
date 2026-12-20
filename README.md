@@ -2,6 +2,29 @@
 
 CodeAtlas is a private, local-first codebase architecture explorer. It reads a project folder in the browser, maps module dependencies, and highlights bugs, security patterns, TODOs, test gaps, large modules, and orphan files.
 
+**Live demo:** https://anasjdev.github.io/CodeAtlas-App/
+
+Additional project documents:
+
+- [Product audit and roadmap](./PRODUCT_AUDIT.md)
+- [Organic growth plan](./GROWTH_PLAN.md)
+- [Contributing guide](./CONTRIBUTING.md)
+
+## What you can do
+
+- Visualize repository structure and module dependencies.
+- Search readable source across the scanned project.
+- Trace direct and indirect local dependencies and likely impact.
+- Turn TODO, FIXME, and XXX markers into a local work queue.
+- Review local pattern findings and heuristic test discovery.
+- Save architecture notes and export JSON, Markdown, or HTML reports.
+
+## Privacy
+
+Scanning, graph generation, IndexedDB project storage, health checks, search, TODO workflows, and notes run locally in the browser. Project source is sent only to an explicitly selected AI provider after a user sends an AI request or asks for an AI fix. API keys remain in page memory and are not written to IndexedDB or localStorage.
+
+CodeAtlas does not include analytics or project-source telemetry. The website host may receive ordinary browser connection information.
+
 ## Run locally
 
 ```powershell

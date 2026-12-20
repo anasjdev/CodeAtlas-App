@@ -42,8 +42,11 @@ const download = (name: string, content: string, type: string) => {
   const anchor = document.createElement('a')
   anchor.href = url
   anchor.download = name
+  anchor.style.display = 'none'
+  document.body.appendChild(anchor)
   anchor.click()
-  URL.revokeObjectURL(url)
+  anchor.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 const createAiConversationId = () => typeof crypto.randomUUID === 'function'
@@ -242,6 +245,17 @@ function App() {
     fileInput.current.click()
   }
 
+  const openSampleProject = () => {
+    const files = [
+      parseFile('package.json', '{\n  "name": "codeatlas-sample",\n  "scripts": { "test": "node test/app.test.js" }\n}', undefined, true),
+      parseFile('README.md', '# CodeAtlas Sample\n\nA small project for exploring graphs, dependencies, TODOs, and test discovery.\n'),
+      parseFile('src/app.js', 'import { formatName } from "./utils/format.js"\n\nexport function greet(name) {\n  // TODO: add validation for guest names\n  return `Hello, ${formatName(name)}`\n}\n'),
+      parseFile('src/utils/format.js', 'export function formatName(name) {\n  return String(name || "Guest").trim()\n}\n'),
+      parseFile('test/app.test.js', 'import { greet } from "../src/app.js"\n\nconsole.log(greet("Developer"))\n'),
+    ]
+    void importFiles(files, 'CodeAtlas Sample')
+  }
+
   const fileFallback = async (event: React.ChangeEvent<HTMLInputElement>) => {
     if (!event.target.files?.length) return
     setLoading(true)
@@ -276,6 +290,7 @@ function App() {
   const issues = useMemo<HealthIssue[]>(() => {
     if (!project) return []
     const output: HealthIssue[] = []
+    const sourceLikeLanguages = new Set(['typescript', 'javascript', 'python', 'html', 'shell', 'yaml'])
     project.nodes.filter(node => node.kind === 'file' && project.files.find(file => file.path === node.path)?.readable).forEach(node => {
       const source = project.files.find(file => file.path === node.path)
       const locations = source ? findFindingLocations(source.content, source.path) : undefined
@@ -297,9 +312,14 @@ function App() {
       })
       if (node.todos) output.push({ type: 'todo', category: 'maintenance', severity: 'low', label: `${node.todos} TODO marker${node.todos > 1 ? 's' : ''}`, detail: node.path, path: node.path, ...locations?.todo })
       if (node.lines > 500) output.push({ type: 'large', category: 'maintenance', severity: 'medium', label: 'Large module', detail: `${node.lines} lines`, path: node.path })
-      if (!node.test && node.language !== 'css' && node.language !== 'json') output.push({ type: 'test', category: 'maintenance', severity: 'low', label: 'No test naming match', detail: node.path, path: node.path })
+      if (!node.test && sourceLikeLanguages.has(node.language) && !/\.(?:test|spec)\.[^.]+$/i.test(node.path)) {
+        output.push({ type: 'test', category: 'maintenance', severity: 'low', label: 'No test naming match', detail: node.path, path: node.path })
+      }
     })
-    project.nodes.filter(node => node.kind === 'file' && project.files.find(file => file.path === node.path)?.readable).forEach(node => {
+    project.nodes.filter(node => node.kind === 'file'
+      && sourceLikeLanguages.has(node.language)
+      && !node.test
+      && project.files.find(file => file.path === node.path)?.readable).forEach(node => {
       const connected = project.edges.some(edge => edge.kind === 'dependency' && (edge.source === node.id || edge.target === node.id))
       if (!connected) output.push({ type: 'orphan', category: 'maintenance', severity: 'low', label: 'Orphan module', detail: node.path, path: node.path })
     })
@@ -624,7 +644,10 @@ function App() {
           <span className="eyebrow">LOCAL-FIRST · OPTIONAL AI · OFFLINE</span>
           <h1>See your codebase<br/>as an <em>architecture.</em></h1>
           <p>Open a project folder. CodeAtlas maps modules, dependencies, tests, TODOs, and architecture decisions locally. Optional AI Studio can use readable project context only when you explicitly send a request.</p>
-          <button className="primary" onClick={openDirectory} disabled={loading}><FolderOpen size={17}/>Open local project</button>
+          <div className="welcome-actions">
+            <button className="primary" onClick={openDirectory} disabled={loading}><FolderOpen size={17}/>Open local project</button>
+            <button className="secondary" type="button" onClick={openSampleProject} disabled={loading}>Try sample project</button>
+          </div>
           <div className="trust-row"><span><ShieldCheck size={14}/>Local by default</span><span><Code2 size={14}/>No account required</span></div>
         </div>
       </section> : <section className={`workspace ${view === 'graph' ? 'workspace-graph' : 'workspace-content'}`}>
@@ -705,7 +728,7 @@ function App() {
         </section>
       </div>
     </section>
-    <footer><span><ShieldCheck size={13}/>Project saved on this device</span><a href="https://anasjdev.github.io/MY_SKILLS/" target="_blank" rel="noopener noreferrer"><ExternalLink size={13}/>Built by Anas Interactive</a></footer>
+    <footer><span><ShieldCheck size={13}/>Project saved on this device</span><span className="footer-links"><a href="/CodeAtlas-App/privacy.html">Privacy</a><a href="https://anasjdev.github.io/MY_SKILLS/" target="_blank" rel="noopener noreferrer"><ExternalLink size={13}/>Built by Anas Interactive</a></span></footer>
   </div>
 }
 

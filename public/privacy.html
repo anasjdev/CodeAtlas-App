@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy | CodeAtlas</title>
+    <meta name="description" content="Learn how CodeAtlas handles local project data, browser storage, API keys, and optional AI provider requests." />
+    <link rel="canonical" href="https://anasjdev.github.io/CodeAtlas-App/privacy.html" />
+  </head>
+  <body style="max-width:760px;margin:48px auto;padding:0 24px;font-family:system-ui,sans-serif;color:#18181b">
+    <h1>CodeAtlas Privacy</h1>
+    <p>CodeAtlas processes project folders locally in the browser. Project files, graph data, notes, findings, TODO workflow data, and AI chats may be stored in browser IndexedDB storage on the same device.</p>
+    <h2>What stays local</h2>
+    <p>Folder scanning, parsing, dependency analysis, health pattern checks, search, graph rendering, architecture notes, TODO workflow details, exports, and saved project state normally remain in the browser.</p>
+    <h2>What leaves the browser</h2>
+    <p>When you explicitly send an AI Studio request or use an AI finding fix, readable project context and supported attachments are sent directly to the provider you select. Google APIs, OpenAI, Anthropic, DeepSeek, or a custom endpoint may receive that data under their own terms and privacy policies. New-chat title requests may send a short redacted message excerpt separately.</p>
+    <h2>API keys</h2>
+    <p>AI API keys remain in page memory and are forgotten when the tab is refreshed or closed. They are not written to IndexedDB or localStorage.</p>
+    <h2>Analytics</h2>
+    <p>CodeAtlas does not currently include project-source analytics or telemetry. The GitHub Pages host may receive ordinary connection information required to serve the website.</p>
+  </body>
+</html>

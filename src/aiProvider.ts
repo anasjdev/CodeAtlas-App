@@ -236,8 +236,11 @@ export async function requestAiJson(
       messages: anthropicMessages(messages),
     }
   } else if (provider === 'gemini') {
-    url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`
-    headers = { 'Content-Type': 'application/json' }
+    url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
+    headers = {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+    }
     body = {
       systemInstruction: { parts: [{ text: system }] },
       contents: geminiContents(messages),
