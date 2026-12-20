@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { discoverTestCommands } from './developerAnalysis'
 import { buildProject, parseFile, redactSensitiveContent } from './parser'
 
 describe('CodeAtlas parser', () => {
@@ -30,5 +31,24 @@ describe('CodeAtlas parser', () => {
 
     expect(source.todos).toBe(1)
     expect(source.test).toBe(true)
+  })
+
+  it('discovers npm test scripts without executing them', () => {
+    const manifest = parseFile('package.json', JSON.stringify({
+      scripts: { test: 'vitest run', 'test:e2e': 'playwright test', build: 'vite build' },
+    }))
+    const lockfile = parseFile('pnpm-lock.yaml', '')
+
+    expect(discoverTestCommands([manifest, lockfile])).toEqual([
+      { path: 'package.json', script: 'test', command: 'pnpm test' },
+      { path: 'package.json', script: 'test:e2e', command: 'pnpm run test:e2e' },
+    ])
+  })
+
+  it('ignores malformed manifests and manifests without test scripts', () => {
+    expect(discoverTestCommands([
+      parseFile('package.json', '{invalid'),
+      parseFile('packages/app/package.json', '{"scripts":{"build":"vite build"}}'),
+    ])).toEqual([])
   })
 })

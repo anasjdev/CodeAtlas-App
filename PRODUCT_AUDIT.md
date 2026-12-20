@@ -13,7 +13,7 @@ The live SPA and repository were inspected for the workspace, developer views, h
 | Dependencies & Impact | Direct, indirect, reverse dependencies, impact reachability, inferred edges, and cycle detection |
 | Code Search | Source text search with path, language, case, and whole-word filters |
 | TODOs & Work | TODO/FIXME/XXX discovery, status, priority, due date, and note workflow |
-| Test Explorer | Heuristic test-name discovery and likely filename pairings |
+| Test Explorer | Heuristic test-name discovery, likely filename pairings, and copyable package test-script commands; execution remains in the user's terminal |
 | Project Overview | File/language totals, manifests, entry-point hints, and size hotspots |
 | Health & Security | Local pattern checks for code errors, credentials, personal-data patterns, TODOs, large modules, test gaps, and orphan modules |
 | AI Studio | Configurable providers, prompt/file context, reviewable file proposals, chat persistence, and title generation |

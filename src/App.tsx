@@ -330,21 +330,19 @@ function App() {
   }, [project])
 
   const visibleIssues = issues.filter(issue => healthFilter === 'all' || issue.category === healthFilter)
-  const codeErrors = issues.filter(issue => issue.category === 'errors')
-
-  const fixAllErrorsWithAi = () => {
-    if (!codeErrors.length) return
+  const fixAllFindingsWithAi = () => {
+    if (!issues.length) return
     const findings: string[] = []
     let findingsLength = 0
-    for (const issue of codeErrors) {
-      const finding = `- ${issue.label} | ${issue.path || 'unknown file'}${issue.line ? `:${issue.line}` : ''} | ${issue.detail}${issue.snippet ? ` | ${issue.snippet}` : ''}`
+    for (const issue of issues) {
+      const finding = `- [${issue.category}, ${issue.severity}] ${issue.label} | ${issue.path || 'unknown file'}${issue.line ? `:${issue.line}` : ''} | ${issue.detail}${issue.snippet ? ` | ${issue.snippet}` : ''}${issue.recommendation ? ` | Recommendation: ${issue.recommendation}` : ''}`
       if (findingsLength + finding.length + 1 > 14_000) break
       findings.push(finding)
       findingsLength += finding.length + 1
     }
-    const omitted = codeErrors.length - findings.length
+    const omitted = issues.length - findings.length
     const prompt = [
-      `Fix the ${findings.length} listed code health findings by proposing actual project file changes. Inspect the complete source in context, group related findings by file, and do not claim changes were applied. Changes will be reviewed before they are applied to the saved CodeAtlas copy.`,
+      `Propose minimal fixes for every actionable item in all health and security findings. Inspect the complete source in context and group related fixes by file. Do not change code merely to silence heuristic warnings: explain false positives and findings that do not have a safe code fix. Preserve unresolved TODO intent, and do not claim changes were applied. Changes will be reviewed before they are applied to the saved CodeAtlas copy.`,
       omitted ? `${omitted} additional findings were not listed; prioritize the findings below and mention any remaining work.` : '',
       '',
       ...findings,
@@ -665,10 +663,10 @@ function App() {
         {view === 'health' && <div className="health-view">
           <div className="health-summary"><ShieldCheck size={28}/><h2>Health & Security</h2><p>{issues.length === 0 ? 'No automated findings.' : `${issues.length} findings worth reviewing.`}</p><button type="button" className={`ai-settings-trigger${aiConfig ? ' is-configured' : ''}`} onClick={() => setAiSettingsOpen(true)}><Sparkles size={14}/>{aiConfig ? 'AI ready · key settings' : 'Set up AI fixes'}</button></div>
           <div className="health-ai-fix">
-            <button type="button" className="ai-primary-button" disabled={!codeErrors.length} onClick={fixAllErrorsWithAi} title="Send code health findings and relevant project context to your configured AI provider. Proposed changes require review before applying.">
-              <Sparkles size={14}/>{aiConfig ? `Fix all code errors with AI (${codeErrors.length})` : `Set up AI to fix code errors (${codeErrors.length})`}
+            <button type="button" className="ai-primary-button" disabled={!issues.length} onClick={fixAllFindingsWithAi} title="Send all health and security findings and relevant project context to your configured AI provider. Proposed changes require review before applying.">
+              <Sparkles size={14}/>{aiConfig ? `Propose fixes for all findings (${issues.length})` : `Set up AI to review all findings (${issues.length})`}
             </button>
-            <p>AI receives the listed code-pattern findings and relevant project context. It proposes changes for review; nothing is applied automatically.</p>
+            <p>Clicking sends all listed findings and relevant readable project context to your selected AI provider; recognized sensitive patterns are redacted, but this is not guaranteed. AI proposes changes only where appropriate. Review false positives and approve every proposal; changes update CodeAtlas&apos;s saved browser copy, not the original folder.</p>
           </div>
           <div className="health-tabs">
             <button className={healthFilter === 'all' ? 'active' : ''} onClick={() => setHealthFilter('all')}><Wrench size={13}/>All findings</button>
@@ -728,7 +726,7 @@ function App() {
           </article>
           <article>
             <h4>Does the Test Explorer run tests?</h4>
-            <p>No. It groups likely test files using names and paths. Run your project's test command to verify changes.</p>
+            <p>No. It can detect package test scripts and copy their commands, but the browser cannot launch local processes. Run the command in your project terminal; test-file pairings are suggestions based on names and paths.</p>
           </article>
         </section>
       </div>

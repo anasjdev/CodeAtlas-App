@@ -17,6 +17,15 @@ test('loads the sample project and developer views', async ({ page }) => {
 
   await page.getByRole('button', { name: 'TODOs & Work' }).click()
   await expect(page.getByRole('heading', { name: 'TODOs & Work' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Test Explorer' }).click()
+  await expect(page.getByRole('heading', { name: 'Test Explorer', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Project test commands' }).locator('..')).toContainText('1 detected')
+  await expect(page.getByText('npm test', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Copy npm test' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Health & Security' }).click()
+  await expect(page.getByRole('button', { name: /Set up AI to review all findings/ })).toBeEnabled()
 })
 
 test('opens and closes the onboarding guide with keyboard', async ({ page }) => {

@@ -1,6 +1,6 @@
 import { useDeferredValue, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowRight, BarChart3, CheckCircle2, CircleDot, FileCode2, FileSearch, FlaskConical, FolderOpen, GitBranch, HardDrive, Layers3, ListTodo, Package, Search } from 'lucide-react'
-import { analyzeDependencies, collectTodoItems, discoverTests, getDependencyReachability, isProjectManifest } from '../developerAnalysis'
+import { AlertTriangle, ArrowRight, BarChart3, Check, CheckCircle2, CircleDot, Copy, FileCode2, FileSearch, FlaskConical, FolderOpen, GitBranch, HardDrive, Layers3, ListTodo, Package, Search } from 'lucide-react'
+import { analyzeDependencies, collectTodoItems, discoverTestCommands, discoverTests, getDependencyReachability, isProjectManifest } from '../developerAnalysis'
 import type { ProjectData, SourceFile, TodoWorkflowState } from '../types'
 
 export type DeveloperViewName = 'dependencies' | 'search' | 'todos' | 'tests' | 'overview'
@@ -185,6 +185,7 @@ function TodosView({ project, onOpenSource, onUpdateTodo }: Omit<DeveloperViewPr
 
 function TestsView({ project, onOpenSource }: Omit<DeveloperViewProps, 'view' | 'selectedPath' | 'onUpdateTodo'>) {
   const discovery = useMemo(() => discoverTests(project.files), [project.files])
+  const testCommands = useMemo(() => discoverTestCommands(project.files), [project.files])
   const sourceFiles = project.files.filter(file => file.readable && !file.test && ['typescript', 'javascript', 'python', 'shell'].includes(file.language))
   const pairedSources = new Set(discovery.flatMap(item => item.source ? [item.source.path] : []))
   const unpairedSources = sourceFiles.filter(file => !pairedSources.has(file.path))
@@ -206,6 +207,19 @@ function TestsView({ project, onOpenSource }: Omit<DeveloperViewProps, 'view' | 
     return matches
   }, [discovery])
   const [filter, setFilter] = useState('')
+  const [copiedCommand, setCopiedCommand] = useState('')
+  const [copyError, setCopyError] = useState('')
+  const copyCommand = async (command: string) => {
+    try {
+      await navigator.clipboard.writeText(command)
+      setCopiedCommand(command)
+      setCopyError('')
+      window.setTimeout(() => setCopiedCommand(current => current === command ? '' : current), 1800)
+    } catch {
+      setCopiedCommand('')
+      setCopyError('Clipboard access is unavailable. Select and copy the command manually.')
+    }
+  }
   const normalizedFilter = filter.trim().toLowerCase()
   const visibleTests = discovery.filter(item => `${item.test.path} ${item.source?.path || ''}`.toLowerCase().includes(normalizedFilter)).slice(0, 200)
   const visibleUnpaired = unpairedSources.filter(file => file.path.toLowerCase().includes(normalizedFilter)).slice(0, 200)
@@ -214,7 +228,17 @@ function TestsView({ project, onOpenSource }: Omit<DeveloperViewProps, 'view' | 
 
   return <div className="developer-view tests-view">
     <div className="developer-heading"><div className="developer-heading-icon"><FlaskConical size={19}/></div><div><h2>Test Explorer</h2><p>Browse test-named files and likely source pairings in this project.</p></div></div>
-    <div className="developer-callout"><AlertTriangle size={15}/><span>This is filename-based test discovery only. CodeAtlas does not execute test suites or report pass/fail results.</span></div>
+    <div className="developer-callout"><AlertTriangle size={15}/><span>CodeAtlas runs as a static browser app and cannot launch local test processes. Use the detected commands below in your project terminal; test-file pairings are filename-based suggestions.</span></div>
+    <section className="test-commands" aria-labelledby="test-commands-title">
+      <div className="developer-section-heading"><h3 id="test-commands-title">Project test commands</h3><span>{testCommands.length} detected</span></div>
+      {testCommands.length ? <div className="test-command-list">{testCommands.map(({ path, script, command }) => <article key={`${path}:${script}`}>
+        <div><code>{path}</code><span>{script}</span></div>
+        <code className="test-command-value">{command}</code>
+        <button type="button" onClick={() => void copyCommand(command)} aria-label={`Copy ${command}`}><Copy size={13}/>{copiedCommand === command ? <><Check size={13}/>Copied</> : 'Copy command'}</button>
+      </article>)}</div> : <EmptyState>No test scripts were found in readable package.json files.</EmptyState>}
+      {copyError && <p className="test-command-error" role="status">{copyError}</p>}
+      {testCommands.length > 0 && <p className="developer-footnote">Commands are read from project package.json files and are not executed by CodeAtlas. Run them from the corresponding project directory.</p>}
+    </section>
     <div className="todo-summary test-summary">
       <div><strong>{discovery.length}</strong><span>test-named files</span></div><div><strong>{pairedTests.length}</strong><span>likely pairings</span></div><div><strong>{ambiguousTests.length}</strong><span>ambiguous matches</span></div><div><strong>{unpairedSources.length}</strong><span>sources without match</span></div>
     </div>

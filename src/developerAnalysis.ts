@@ -15,6 +15,12 @@ export type TestDiscovery = {
   confidence?: 'likely' | 'possible'
 }
 
+export type TestCommand = {
+  path: string
+  script: string
+  command: string
+}
+
 export type DependencyAnalysis = {
   uses: Map<string, Set<string>>
   usedBy: Map<string, Set<string>>
@@ -172,6 +178,47 @@ export function discoverTests(files: SourceFile[]): TestDiscovery[] {
     const bestCandidates = candidates.filter(source => commonDirectoryDepth(candidatePath, source.path) === bestDepth)
     if (bestCandidates.length === 1) return { test, source: bestCandidates[0], ambiguous: [], confidence: 'possible' }
     return { test, ambiguous: bestCandidates }
+  })
+}
+
+export function discoverTestCommands(files: SourceFile[]): TestCommand[] {
+  const packageFiles = files.filter(file => file.readable && file.name.toLowerCase() === 'package.json')
+  const lockfiles = new Set(files.filter(file => file.readable).map(file => file.name.toLowerCase()))
+  const packageManager = packageFiles
+    .map(file => {
+      try {
+        const manifest: unknown = JSON.parse(file.content)
+        if (typeof manifest === 'object' && manifest !== null && 'packageManager' in manifest
+          && typeof manifest.packageManager === 'string') {
+          return manifest.packageManager.split('@')[0]
+        }
+      } catch {
+        return ''
+      }
+      return ''
+    })
+    .find(manager => ['npm', 'pnpm', 'yarn', 'bun'].includes(manager))
+    || (lockfiles.has('pnpm-lock.yaml') ? 'pnpm'
+      : lockfiles.has('yarn.lock') ? 'yarn'
+        : lockfiles.has('bun.lock') || lockfiles.has('bun.lockb') ? 'bun'
+          : 'npm')
+
+  return packageFiles.flatMap(file => {
+    try {
+      const manifest: unknown = JSON.parse(file.content)
+      if (typeof manifest !== 'object' || manifest === null || !('scripts' in manifest)
+        || typeof manifest.scripts !== 'object' || manifest.scripts === null) return []
+      const scripts = manifest.scripts as Record<string, unknown>
+      return Object.entries(scripts)
+        .filter(([name, value]) => /^test(?::[\w-]+)?$/i.test(name) && typeof value === 'string' && value.trim())
+        .map(([script]) => ({
+          path: file.path,
+          script,
+          command: script.toLowerCase() === 'test' ? `${packageManager} test` : `${packageManager} run ${script}`,
+        }))
+    } catch {
+      return []
+    }
   })
 }
 
