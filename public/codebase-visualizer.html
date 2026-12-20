@@ -9,14 +9,38 @@
   <meta property="og:title" content="Free Codebase Visualizer | CodeAtlas">
   <meta property="og:description" content="Map repository structure and module relationships locally in your browser.">
   <meta property="og:type" content="website">
+  <meta name="theme-color" content="#0b0b0d">
+  <link rel="stylesheet" href="/CodeAtlas-App/seo-pages.css">
 </head>
-<body style="max-width:820px;margin:48px auto;padding:0 24px;font-family:system-ui,sans-serif;line-height:1.7;color:#18181b">
-  <h1>Free Codebase Visualizer</h1>
-  <p>CodeAtlas turns a local project folder into an interactive architecture map. It shows parent folders, source files, containment, and recognized local imports without sending the project to a CodeAtlas server.</p>
-  <h2>What you can explore</h2>
-  <ul><li>Repository folder structure and file hierarchy</li><li>Direct and reverse local dependencies</li><li>TODO, FIXME, and XXX markers</li><li>Heuristic test-file pairings</li><li>Source code and project health findings</li></ul>
-  <h2>Start locally</h2>
-  <p>Open a project folder in Chrome or another supported desktop browser. CodeAtlas analyzes readable files in the browser and saves the project copy in IndexedDB.</p>
-  <p><a href="/CodeAtlas-App/">Open the Codebase Visualizer</a></p>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/CodeAtlas-App/" aria-label="CodeAtlas home"><span class="brand-mark">CA</span>CodeAtlas</a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="/CodeAtlas-App/dependency-graph-generator.html">Dependencies</a>
+      <a href="/CodeAtlas-App/code-impact-analysis.html">Impact analysis</a>
+      <a class="nav-cta" href="/CodeAtlas-App/">Open app</a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero">
+      <span class="eyebrow">PRIVATE BY DEFAULT</span>
+      <h1>Free Codebase Visualizer</h1>
+      <p class="hero-copy">Turn a local project folder into an interactive architecture map. Explore directories, source files, containment, and recognized local imports without sending your project to a CodeAtlas server.</p>
+      <div class="hero-actions"><a class="button-primary" href="/CodeAtlas-App/">Open the Codebase Visualizer <span aria-hidden="true">&nbsp;→</span></a><span class="privacy-note">Runs in your browser · No account required</span></div>
+    </section>
+    <section class="detail-card">
+      <h2>What you can explore</h2>
+      <ul class="feature-list"><li>Repository folder structure and file hierarchy</li><li>Direct and reverse local dependencies</li><li>TODO, FIXME, and XXX markers</li><li>Heuristic test-file pairings</li><li>Source code and project health findings</li></ul>
+    </section>
+    <section class="feature-grid">
+      <article class="feature-card"><h2>Start locally</h2><p>Open a project folder in Chrome or another supported desktop browser. CodeAtlas analyzes readable files in the browser and saves the project copy in IndexedDB.</p></article>
+      <article class="feature-card"><h2>Explore with confidence</h2><p>Use the project map to navigate structure and relationships. Health and dependency findings are static heuristics; inspect the source and verify important results.</p></article>
+    </section>
+    <section class="detail-card">
+      <h2>More ways to explore a codebase</h2>
+      <div class="related-links"><a href="/CodeAtlas-App/dependency-graph-generator.html">Dependency graph generator</a><a href="/CodeAtlas-App/code-impact-analysis.html">Code impact analysis</a></div>
+    </section>
+  </main>
+  <footer class="site-footer"><span>CodeAtlas · Local-first codebase exploration</span><div class="footer-links"><a href="/CodeAtlas-App/privacy.html">Privacy</a><a href="https://github.com/anasjdev/CodeAtlas-App">GitHub</a></div></footer>
 </body>
 </html>

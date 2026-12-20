@@ -42,3 +42,18 @@ test('shows mobile navigation', async ({ page }) => {
   await page.locator('.mobile-menu').click()
   await expect(page.locator('.navrail.open')).toBeVisible()
 })
+
+test('renders styled SEO landing pages with app links', async ({ page }) => {
+  for (const [path, title] of [
+    ['/CodeAtlas-App/codebase-visualizer.html', 'Free Codebase Visualizer'],
+    ['/CodeAtlas-App/dependency-graph-generator.html', 'Code Dependency Graph Generator'],
+    ['/CodeAtlas-App/code-impact-analysis.html', 'Code Impact Analysis'],
+  ]) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
+    await expect(page.locator('link[rel="stylesheet"][href="/CodeAtlas-App/seo-pages.css"]')).toHaveCount(1)
+    await expect(page.getByRole('link', { name: 'Open app' })).toHaveAttribute('href', '/CodeAtlas-App/')
+    await expect(page.locator('body')).toHaveCSS('color', 'rgb(228, 228, 231)')
+    await expect(page.locator('.hero')).toHaveCSS('border-radius', '16px')
+  }
+})

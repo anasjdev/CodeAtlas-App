@@ -6,14 +6,37 @@
   <title>Code Dependency Graph Generator | CodeAtlas</title>
   <meta name="description" content="Trace local imports and reverse dependencies with an in-browser code dependency graph generator.">
   <link rel="canonical" href="https://anasjdev.github.io/CodeAtlas-App/dependency-graph-generator.html">
+  <meta name="theme-color" content="#0b0b0d">
+  <meta property="og:title" content="Code Dependency Graph Generator | CodeAtlas">
+  <meta property="og:description" content="Trace local imports and reverse dependencies in a private, browser-based project explorer.">
+  <meta property="og:type" content="website">
+  <link rel="stylesheet" href="/CodeAtlas-App/seo-pages.css">
 </head>
-<body style="max-width:820px;margin:48px auto;padding:0 24px;font-family:system-ui,sans-serif;line-height:1.7;color:#18181b">
-  <h1>Code Dependency Graph Generator</h1>
-  <p>Use CodeAtlas to discover local JavaScript, TypeScript, CommonJS, Python, CSS, HTML, alias, and package-import relationships. Each match is labeled as resolved or inferred when its confidence differs.</p>
-  <h2>Trace a change</h2>
-  <p>The Dependency &amp; Impact view separates direct dependencies, indirect dependencies, direct dependents, and likely change impact. Circular imports are grouped so you can inspect them separately.</p>
-  <h2>Interpret inferred matches carefully</h2>
-  <p>External packages and computed imports may not be available to local static scanning. Inferred matches are visibly marked and should be reviewed against source.</p>
-  <p><a href="/CodeAtlas-App/">Generate a local dependency graph</a></p>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/CodeAtlas-App/" aria-label="CodeAtlas home"><span class="brand-mark">CA</span>CodeAtlas</a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="/CodeAtlas-App/codebase-visualizer.html">Visualizer</a>
+      <a href="/CodeAtlas-App/code-impact-analysis.html">Impact analysis</a>
+      <a class="nav-cta" href="/CodeAtlas-App/">Open app</a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero">
+      <span class="eyebrow">LOCAL CODE EXPLORATION</span>
+      <h1>Code Dependency Graph Generator</h1>
+      <p class="hero-copy">Discover local JavaScript, TypeScript, CommonJS, Python, CSS, HTML, alias, and package-import relationships. CodeAtlas labels matches as resolved or inferred when confidence differs.</p>
+      <div class="hero-actions"><a class="button-primary" href="/CodeAtlas-App/">Explore your dependency graph <span aria-hidden="true">&nbsp;→</span></a><span class="privacy-note">Scanned in your browser · No project upload</span></div>
+    </section>
+    <section class="feature-grid" aria-label="Dependency graph features">
+      <article class="feature-card"><h2>Trace a change</h2><p>The Dependency &amp; Impact view separates direct dependencies, indirect dependencies, direct dependents, and likely change impact. Circular imports are grouped so you can inspect them separately.</p></article>
+      <article class="feature-card"><h2>Understand match confidence</h2><p>External packages and computed imports may not be available to local static scanning. Inferred matches are marked so you can verify them against source.</p></article>
+    </section>
+    <section class="detail-card">
+      <h2>Explore related CodeAtlas tools</h2>
+      <div class="related-links"><a href="/CodeAtlas-App/codebase-visualizer.html">Codebase visualizer</a><a href="/CodeAtlas-App/code-impact-analysis.html">Code impact analysis</a></div>
+    </section>
+  </main>
+  <footer class="site-footer"><span>CodeAtlas · Local-first codebase exploration</span><div class="footer-links"><a href="/CodeAtlas-App/privacy.html">Privacy</a><a href="https://github.com/anasjdev/CodeAtlas-App">GitHub</a></div></footer>
 </body>
 </html>

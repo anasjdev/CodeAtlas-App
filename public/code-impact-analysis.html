@@ -6,14 +6,41 @@
   <title>Code Impact Analysis in the Browser | CodeAtlas</title>
   <meta name="description" content="Explore likely code change impact by tracing reverse dependencies and connected modules in your browser.">
   <link rel="canonical" href="https://anasjdev.github.io/CodeAtlas-App/code-impact-analysis.html">
+  <meta name="theme-color" content="#0b0b0d">
+  <meta property="og:title" content="Code Impact Analysis in the Browser | CodeAtlas">
+  <meta property="og:description" content="Trace direct and transitive local dependencies to estimate which modules to review before a change.">
+  <meta property="og:type" content="website">
+  <link rel="stylesheet" href="/CodeAtlas-App/seo-pages.css">
 </head>
-<body style="max-width:820px;margin:48px auto;padding:0 24px;font-family:system-ui,sans-serif;line-height:1.7;color:#18181b">
-  <h1>Code Impact Analysis</h1>
-  <p>Code impact analysis helps estimate which local modules may need review when a source file changes. CodeAtlas follows local dependency edges in both directions and distinguishes direct from transitive relationships.</p>
-  <h2>Useful before a refactor</h2>
-  <ul><li>Identify direct and indirect dependents</li><li>Trace imported modules in reverse</li><li>Inspect circular import groups</li><li>Jump from impact results to source lines</li></ul>
-  <h2>Review the evidence</h2>
-  <p>The analysis is a static local heuristic. It does not execute code or replace tests. Inferred alias and module-name matches should be verified manually.</p>
-  <p><a href="/CodeAtlas-App/">Analyze code impact locally</a></p>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/CodeAtlas-App/" aria-label="CodeAtlas home"><span class="brand-mark">CA</span>CodeAtlas</a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="/CodeAtlas-App/codebase-visualizer.html">Visualizer</a>
+      <a href="/CodeAtlas-App/dependency-graph-generator.html">Dependencies</a>
+      <a class="nav-cta" href="/CodeAtlas-App/">Open app</a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero">
+      <span class="eyebrow">PLAN CHANGES WITH CONTEXT</span>
+      <h1>Code Impact Analysis</h1>
+      <p class="hero-copy">Estimate which local modules may need review when a source file changes. CodeAtlas follows dependency edges in both directions and distinguishes direct relationships from transitive impact.</p>
+      <div class="hero-actions"><a class="button-primary" href="/CodeAtlas-App/">Analyze code impact locally <span aria-hidden="true">&nbsp;→</span></a><span class="privacy-note">Static analysis · Your project stays in-browser</span></div>
+    </section>
+    <section class="detail-card">
+      <h2>Useful before a refactor</h2>
+      <ul class="feature-list"><li>Identify direct and indirect dependents</li><li>Trace imported modules in reverse</li><li>Inspect circular import groups</li><li>Jump from impact results to source lines</li></ul>
+    </section>
+    <section class="feature-grid">
+      <article class="feature-card"><h2>Review the evidence</h2><p>Impact estimates come from static local dependency analysis. They do not execute code or replace tests. Verify inferred alias and module-name matches against the source.</p></article>
+      <article class="feature-card"><h2>See related modules</h2><p>Use Dependencies &amp; Impact to compare direct dependencies, indirect dependencies, direct dependents, and likely change impact for a selected module.</p></article>
+    </section>
+    <section class="detail-card">
+      <h2>Explore more CodeAtlas tools</h2>
+      <div class="related-links"><a href="/CodeAtlas-App/codebase-visualizer.html">Codebase visualizer</a><a href="/CodeAtlas-App/dependency-graph-generator.html">Dependency graph generator</a></div>
+    </section>
+  </main>
+  <footer class="site-footer"><span>CodeAtlas · Local-first codebase exploration</span><div class="footer-links"><a href="/CodeAtlas-App/privacy.html">Privacy</a><a href="https://github.com/anasjdev/CodeAtlas-App">GitHub</a></div></footer>
 </body>
 </html>
