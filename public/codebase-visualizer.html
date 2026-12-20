@@ -37,6 +37,19 @@
       <article class="feature-card"><h2>Explore with confidence</h2><p>Use the project map to navigate structure and relationships. Health and dependency findings are static heuristics; inspect the source and verify important results.</p></article>
     </section>
     <section class="detail-card">
+      <h2>How to read the project map</h2>
+      <p>Folders and files appear as connected nodes, with containment showing where files live in the repository. Recognized local imports add dependency relationships between source files. Select a folder to focus on its subtree, or search for a filename or path when you already know what you are looking for. Move around the map with pan and zoom, then open a file to inspect its source.</p>
+      <p>The map is a navigation aid, not a runtime trace. It does not execute the project, and an import inferred from an alias or module name is marked as a possible match so you can verify it.</p>
+    </section>
+    <section class="feature-grid">
+      <article class="feature-card"><h2>Get oriented in an unfamiliar repository</h2><p>Start with the folder tree and Project Overview to see detected languages, likely entry points, project manifests, TODO markers, and unusually large files. Follow local imports from an entry point to understand which files collaborate before you make a change.</p></article>
+      <article class="feature-card"><h2>Search without losing context</h2><p>Code Search can narrow readable source by filename, folder path, language, case, or whole-word match. Use the results alongside the map to move between a file and its place in the larger project.</p></article>
+    </section>
+    <section class="detail-card">
+      <h2>What stays local</h2>
+      <p>Project scanning and the saved project copy run in your browser. The app does not upload your folder to a CodeAtlas server for visualization. AI Studio is optional: if you configure a provider and submit a request, selected project context is sent directly to that provider. Review the privacy page before using AI with sensitive source.</p>
+    </section>
+    <section class="detail-card">
       <h2>More ways to explore a codebase</h2>
       <div class="related-links"><a href="/CodeAtlas-App/dependency-graph-generator.html">Dependency graph generator</a><a href="/CodeAtlas-App/code-impact-analysis.html">Code impact analysis</a></div>
     </section>

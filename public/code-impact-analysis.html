@@ -37,6 +37,19 @@
       <article class="feature-card"><h2>See related modules</h2><p>Use Dependencies &amp; Impact to compare direct dependencies, indirect dependencies, direct dependents, and likely change impact for a selected module.</p></article>
     </section>
     <section class="detail-card">
+      <h2>How CodeAtlas estimates change impact</h2>
+      <p>When you select a file, CodeAtlas follows reverse local-import relationships to find modules that depend on it. Direct dependents import that file themselves; transitive impact includes files reached further along the dependency chain. The view separates these groups and counts the potentially affected files so you can prioritize what to inspect.</p>
+      <p>This is an estimate based on imports recognized in the opened project. It does not know every runtime code path, reflection-based lookup, generated module, or relationship hidden behind a computed import. Possible matches are labeled as inferred and should be checked against the source.</p>
+    </section>
+    <section class="feature-grid">
+      <article class="feature-card"><h2>Use impact analysis in a refactor</h2><p>Choose the file you plan to change or remove. Review its direct dependents first, then inspect the transitive impact list for higher-level consumers. Open those files and use the list as a review checklist when deciding which behavior and tests may need attention.</p></article>
+      <article class="feature-card"><h2>Combine impact with project context</h2><p>Check direct dependencies to see what the selected module relies on, and review import cycles when circular relationships appear. Search and the project file tree can help you inspect nearby source. The analysis is most useful as a starting point for code review—not as proof that a change is safe.</p></article>
+    </section>
+    <section class="detail-card">
+      <h2>Does impact analysis run tests?</h2>
+      <p>No. CodeAtlas does not execute project code or tests in the browser. The Test Explorer can identify likely test-file pairings and show copyable package test commands when they are present in readable project manifests. Run those commands in your own terminal and use the actual results alongside the impact list.</p>
+    </section>
+    <section class="detail-card">
       <h2>Explore more CodeAtlas tools</h2>
       <div class="related-links"><a href="/CodeAtlas-App/codebase-visualizer.html">Codebase visualizer</a><a href="/CodeAtlas-App/dependency-graph-generator.html">Dependency graph generator</a></div>
     </section>

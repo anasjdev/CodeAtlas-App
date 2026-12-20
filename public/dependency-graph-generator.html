@@ -33,6 +33,19 @@
       <article class="feature-card"><h2>Understand match confidence</h2><p>External packages and computed imports may not be available to local static scanning. Inferred matches are marked so you can verify them against source.</p></article>
     </section>
     <section class="detail-card">
+      <h2>What the dependency results mean</h2>
+      <p>Select a source file to see its direct imports and the files reached through those imports. The reverse view shows direct dependents and other modules that may be affected if the selected file changes. These are local file relationships found in the project; external packages are not displayed as local source files. Import cycles are listed separately to make circular relationships easier to review.</p>
+      <p>For example, if <code>Editor.tsx</code> imports <code>format.ts</code>, the editor has a direct dependency on that helper. Other files that import the editor are dependents. This is an illustrative relationship: the graph is built from the imports found in the project you open.</p>
+    </section>
+    <section class="feature-grid">
+      <article class="feature-card"><h2>Follow a dependency before editing</h2><p>Open your project and choose a module in Dependencies &amp; Impact. Check its direct and indirect dependencies to understand what it uses, then inspect direct dependents and change impact to find consumers worth reviewing. Open listed files in context and verify the source before deciding what to change.</p></article>
+      <article class="feature-card"><h2>Know when a match is uncertain</h2><p>The scanner checks static imports, literal dynamic imports, CommonJS, Python imports, and configured TypeScript aliases. A resolved relationship has a matching local file; an inferred or possible relationship is a best-effort match based on project configuration or naming. Computed imports and dependencies that are not available as local files can be missed.</p></article>
+    </section>
+    <section class="detail-card">
+      <h2>Static analysis, not a build or runtime graph</h2>
+      <p>CodeAtlas reads supported project files in your browser and analyzes import text. It does not install dependencies, execute application code, or guarantee that every relationship is found. Treat the graph as a guide for exploration and review; validate important changes with your project's own tests and tooling.</p>
+    </section>
+    <section class="detail-card">
       <h2>Explore related CodeAtlas tools</h2>
       <div class="related-links"><a href="/CodeAtlas-App/codebase-visualizer.html">Codebase visualizer</a><a href="/CodeAtlas-App/code-impact-analysis.html">Code impact analysis</a></div>
     </section>
