@@ -12,4 +12,7 @@
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
+  <url><loc>https://anasjdev.github.io/CodeAtlas-App/codebase-visualizer.html</loc><lastmod>2026-12-20</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://anasjdev.github.io/CodeAtlas-App/dependency-graph-generator.html</loc><lastmod>2026-12-20</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://anasjdev.github.io/CodeAtlas-App/code-impact-analysis.html</loc><lastmod>2026-12-20</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
 </urlset>

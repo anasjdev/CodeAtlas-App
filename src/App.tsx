@@ -66,6 +66,7 @@ function App() {
   const [selected, setSelected] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(false)
+  const [scanProgress, setScanProgress] = useState<{ completed: number; total: number } | null>(null)
   const [error, setError] = useState('')
   const [view, setView] = useState<WorkspaceView>('graph')
   const [aiConfig, setAiConfig] = useState<AiProviderConfig | null>(null)
@@ -259,12 +260,13 @@ function App() {
   const fileFallback = async (event: React.ChangeEvent<HTMLInputElement>) => {
     if (!event.target.files?.length) return
     setLoading(true)
+    setScanProgress(null)
     setError('')
     try {
       const selectedFiles = [...event.target.files]
       const relativePath = (selectedFiles[0] as File & { webkitRelativePath?: string }).webkitRelativePath
       const projectName = relativePath?.split('/')[0]
-      const files = await readFileList(event.target.files)
+      const files = await readFileList(event.target.files, (completed, total) => setScanProgress({ completed, total }))
       const rootPrefix = projectName ? `${projectName}/` : ''
       const relativeFiles = rootPrefix
         ? files.map(file => file.path.startsWith(rootPrefix) ? { ...file, path: file.path.slice(rootPrefix.length) } : file)
@@ -274,6 +276,7 @@ function App() {
       setError(`The selected folder could not be parsed: ${reason instanceof Error ? reason.message : String(reason)}`)
     } finally {
       setLoading(false)
+      setScanProgress(null)
       event.target.value = ''
     }
   }
@@ -615,7 +618,9 @@ function App() {
       <button className="mobile-menu" onClick={() => setMobileNav(!mobileNav)}><Menu size={18}/></button>
       <div className="wordmark"><span><Network size={18}/></span><strong>CodeAtlas</strong><small>LOCAL ARCHITECTURE</small></div>
       <div className="top-actions">
-        <button onClick={openDirectory} disabled={loading} aria-label={loading ? 'Reading project folder' : project ? 'Open another folder' : 'Open folder'} title={loading ? 'Reading project folder' : project ? 'Open another folder' : 'Open folder'}><FolderOpen size={15}/>{loading ? 'Reading…' : project ? 'Open another folder' : 'Open folder'}</button>
+        <button onClick={openDirectory} disabled={loading} aria-label={loading ? 'Reading project folder' : project ? 'Open another folder' : 'Open folder'} title={loading ? 'Reading project folder' : project ? 'Open another folder' : 'Open folder'}><FolderOpen size={15}/>{loading
+          ? scanProgress ? `Reading ${scanProgress.completed}/${scanProgress.total}` : 'Reading…'
+          : project ? 'Open another folder' : 'Open folder'}</button>
         <button type="button" aria-label="Open onboarding guide" onClick={openGuide}><CircleHelp size={15}/>Guide</button>
         <button onClick={exportJson} aria-label="Export JSON backup"><FileJson size={15}/>JSON</button>
         <button onClick={exportMarkdown}><Download size={15}/>Markdown</button>

@@ -1,6 +1,7 @@
 import { KeyRound, X } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { AI_PROVIDER_LABELS, isSafeAiEndpoint, type AiProvider, type AiProviderConfig } from '../aiProvider'
+import { useDialogKeyboard } from '../accessibility'
 
 type Props = {
   config: AiProviderConfig | null
@@ -22,6 +23,7 @@ const compatibleEndpoints: Partial<Record<AiProvider, string>> = {
 }
 
 export function AiSettingsDialog({ config, onSave, onClear, onClose }: Props) {
+  const dialogRef = useDialogKeyboard(onClose)
   const [provider, setProvider] = useState<AiProvider>(config?.provider || 'openai')
   const [model, setModel] = useState(config?.model || defaults.openai)
   const [endpoint, setEndpoint] = useState(config?.endpoint || '')
@@ -56,7 +58,7 @@ export function AiSettingsDialog({ config, onSave, onClear, onClose }: Props) {
   return <div className="ai-dialog-backdrop" onMouseDown={event => {
     if (event.target === event.currentTarget) onClose()
   }}>
-    <section className="ai-dialog ai-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="ai-settings-title">
+    <section ref={dialogRef} tabIndex={-1} className="ai-dialog ai-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="ai-settings-title">
       <header className="ai-dialog-header">
         <div><KeyRound size={17}/><h2 id="ai-settings-title">Your AI provider key</h2></div>
         <button type="button" aria-label="Close AI settings" onClick={onClose}><X size={17}/></button>

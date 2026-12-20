@@ -714,15 +714,28 @@ const isBinary = (bytes: Uint8Array, mimeType: string) => {
   return sample.length > 0 && controls / sample.length > 0.1
 }
 
-export function readFileList(fileList: FileList): Promise<SourceFile[]> {
-  return Promise.all([...fileList].filter(file => {
+export async function readFileList(
+  fileList: FileList,
+  onProgress?: (completed: number, total: number) => void,
+): Promise<SourceFile[]> {
+  const eligible = [...fileList].filter(file => {
     const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name
     return !path.split('/').some(segment => ignored.has(segment))
-  }).map(async file => {
+  })
+  const output: SourceFile[] = []
+  for (let index = 0; index < eligible.length; index += 1) {
+    const file = eligible[index]
     const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name
-    if (file.size > 2_000_000) return parseFile(path, '', file.size, false)
+    let source: SourceFile
+    if (file.size > 2_000_000) source = parseFile(path, '', file.size, false)
+    else {
     const bytes = new Uint8Array(await file.slice(0, 8192).arrayBuffer())
-    if (isBinary(bytes, file.type)) return parseFile(path, '', file.size, false)
-    return parseFile(path, await file.text(), file.size)
-  }))
+      if (isBinary(bytes, file.type)) source = parseFile(path, '', file.size, false)
+      else source = parseFile(path, await file.text(), file.size)
+    }
+    output.push(source)
+    onProgress?.(index + 1, eligible.length)
+    if (index % 50 === 49) await new Promise<void>(resolve => window.setTimeout(resolve, 0))
+  }
+  return output
 }

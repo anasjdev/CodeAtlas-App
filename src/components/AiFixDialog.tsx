@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { generateAiFix, type AiFixResult } from '../aiFix'
 import type { AiProviderConfig } from '../aiProvider'
 import type { HealthIssue, ProjectData, SourceFile } from '../types'
+import { useDialogKeyboard } from '../accessibility'
 
 type Props = {
   aiConfig: AiProviderConfig
@@ -23,6 +24,7 @@ function downloadFile(file: SourceFile, content: string) {
 }
 
 export function AiFixDialog({ aiConfig, issue, source, project, onApply, onClose }: Props) {
+  const dialogRef = useDialogKeyboard(onClose, true)
   const [result, setResult] = useState<AiFixResult | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -42,7 +44,7 @@ export function AiFixDialog({ aiConfig, issue, source, project, onApply, onClose
   return <div className="ai-dialog-backdrop" onMouseDown={event => {
     if (event.target === event.currentTarget && !loading) onClose()
   }}>
-    <section className="ai-dialog ai-fix-dialog" role="dialog" aria-modal="true" aria-labelledby="ai-fix-title">
+    <section ref={dialogRef} tabIndex={-1} className="ai-dialog ai-fix-dialog" role="dialog" aria-modal="true" aria-labelledby="ai-fix-title">
       <header className="ai-dialog-header">
         <div><Sparkles size={17}/><h2 id="ai-fix-title">AI fix proposal</h2></div>
         <button type="button" aria-label="Close AI fix" disabled={loading} onClick={onClose}><X size={17}/></button>
