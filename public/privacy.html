@@ -17,6 +17,6 @@
     <h2>API keys</h2>
     <p>AI API keys remain in page memory and are forgotten when the tab is refreshed or closed. They are not written to IndexedDB or localStorage.</p>
     <h2>Analytics</h2>
-    <p>CodeAtlas does not currently include project-source analytics or telemetry. The GitHub Pages host may receive ordinary connection information required to serve the website.</p>
+    <p>When the main app page loads, CodeAtlas sends the site hostname, page path, and referrer to a Google Apps Script endpoint for visitor tracking. This request does not include scanned project contents or analysis results. Google may process ordinary connection information needed to handle the request.</p>
   </body>
 </html>
