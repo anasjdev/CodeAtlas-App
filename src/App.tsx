@@ -731,7 +731,7 @@ function App() {
         </section>
       </div>
     </section>
-    <footer><span><ShieldCheck size={13}/>Project saved on this device</span><span className="footer-links"><a href="/CodeAtlas-App/privacy.html">Privacy</a><a href="https://anasjdev.github.io/MY_SKILLS/" target="_blank" rel="noopener noreferrer"><ExternalLink size={13}/>Built by Anas Interactive</a></span></footer>
+    <footer><span><ShieldCheck size={13}/>Project saved on this device</span><span className="footer-links"><a href="/CodeAtlas-App/privacy.html">Privacy</a><a href="https://anasjdev.github.io/MY_SKILLS/" target="_blank" rel="noopener noreferrer"><ExternalLink size={13}/>Built by Anas Interactive</a><a href="https://www.producthunt.com/products/codeatlas-3?utm_source=other&amp;utm_medium=social" target="_blank" rel="noopener noreferrer"><ExternalLink size={13}/>Product Hunt</a></span></footer>
   </div>
 }
 
